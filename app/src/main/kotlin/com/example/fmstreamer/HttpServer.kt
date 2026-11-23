@@ -124,6 +124,7 @@ class HttpServer(
             Log.i(TAG, "streaming ${latest.name}")
           }
         }
+        if (live() != null) break // switched to direct mode: end, the page reconnects
         val n = raf?.read(buf) ?: -1
         if (n > 0) out.write(buf, 0, n) else Thread.sleep(200)
       }
@@ -145,7 +146,7 @@ class HttpServer(
     onListen()
     try {
       var n = mark?.takeIf { it <= b.next + Broadcaster.FRAMES_PER_SECOND } ?: (b.next - BURST_FRAMES)
-      while (true) {
+      while (live() === b) { // mode switched: end, the page reconnects to the new source
         val (got, frame) = b.get(n, 5_000) ?: continue // radio off: wait for audio to come back
         out.write(frame)
         n = got + 1

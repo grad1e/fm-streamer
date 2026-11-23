@@ -54,6 +54,7 @@ class StreamService : Service() {
   private val directLock = Any()
   /** Which mode we last switched to (both a binder death and a disconnect report the same loss). */
   @Volatile private var inDirect = false
+  private var silentChecks = 0
 
   /** True while the direct FM engine is connected (Shizuku running and permitted). */
   private val direct: Boolean get() = DirectRadio.engine != null
@@ -164,6 +165,7 @@ class StreamService : Service() {
       Thread.sleep(CHECK_MS)
       if (!running) break
       if (direct) { directCheck(); continue }
+      if (DirectRadio.shizukuReady()) DirectRadio.bind(this) // e.g. only the engine process died
       val f = recordings.newest()
       val size = f?.length() ?: -1L
       growing = size > last
@@ -440,7 +442,12 @@ class StreamService : Service() {
       encoder = null
       engineStatus = null
       updateNotification()
-      if (radioWanted(this) && antenna) thread(isDaemon = true) { restartRecording() }
+      val station = stationPrefs.getString("current", null)
+      if (radioWanted(this) && antenna) thread(isDaemon = true) {
+        restartRecording()
+        // the FM app comes back on its own last station; put it on the one we were playing
+        if (station != null && rememberState()?.frequency != station) tune(station)
+      }
     }
   }
 
@@ -470,6 +477,7 @@ class StreamService : Service() {
     encoder?.stop()
     encoder = null
     runCatching { DirectRadio.engine?.stop() }
+    live.clear()
   }
 
   private fun tuneDirect(freq: String): Boolean {
@@ -492,7 +500,11 @@ class StreamService : Service() {
   /** Watchdog for direct mode: restart if audio stopped; idle-off when nobody listens. */
   private fun directCheck() {
     if ((server?.listeners?.get() ?: 0) > 0) lastListenerAt = System.currentTimeMillis()
-    val flowing = System.currentTimeMillis() - live.lastFrameAt < 5_000
+    val st = runCatching { JSONObject(DirectRadio.engine!!.status()) }.getOrNull()
+    // the capture keeps delivering buffers even if the tuner or audio path is gone (e.g. the FM app
+    // took the radio), so check the sound level, not just that frames arrive
+    silentChecks = if (st?.optBoolean("on") == true && st.optDouble("rms", 0.0) < SILENT_RMS) silentChecks + 1 else 0
+    val flowing = System.currentTimeMillis() - live.lastFrameAt < 5_000 && silentChecks < 2
     growing = flowing
     when {
       !radioWanted(this) -> lastListenerAt = System.currentTimeMillis()
@@ -502,7 +514,9 @@ class StreamService : Service() {
       }
       System.currentTimeMillis() - lastRestartAt < CHECK_MS -> Unit
       !flowing -> {
-        log("direct audio stopped, restarting")
+        log(if (silentChecks >= 2) "direct audio silent, restarting" else "direct audio stopped, restarting")
+        silentChecks = 0
+        runCatching { DirectRadio.engine?.forceStop(FmControlService.FM_PKG) }
         stopDirect()
         startDirect()
       }
@@ -651,6 +665,8 @@ class StreamService : Service() {
     const val TUNE_LATENCY_FRAMES = 13
     /** Direct mode: wait after a tune before answering, so the new station is already buffered. */
     const val LIVE_TUNE_WAIT_MS = 800L
+    /** Direct mode: below this level (16-bit RMS) the capture is treated as silent (no radio). */
+    const val SILENT_RMS = 30.0
     /** Turn the radio off after this long with nobody connected; it comes back on when someone connects. */
     const val IDLE_MS = 5 * 60_000L
     const val ACTION_STOP = "me.daryl.fmstreamer.STOP"

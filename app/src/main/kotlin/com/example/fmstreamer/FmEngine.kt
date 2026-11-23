@@ -44,6 +44,7 @@ class FmEngine() : IFmEngine.Stub() {
   @Volatile private var ps = ""
   @Volatile private var rt = ""
   @Volatile private var capturing = false
+  private var captureThread: Thread? = null
   @Volatile private var pcmOut: OutputStream? = null
   @Volatile private var bytes = 0L
   @Volatile private var rms = 0.0
@@ -54,6 +55,7 @@ class FmEngine() : IFmEngine.Stub() {
     try {
       val t = tuner ?: openTuner() ?: return false
       tuner = t
+      if (khz != this.khz) { ps = ""; rt = "" }
       t.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, khz))
       this.khz = khz
       if (!pathOn) {
@@ -73,6 +75,9 @@ class FmEngine() : IFmEngine.Stub() {
 
   override fun stop(): Unit = synchronized(lock) {
     capturing = false
+    captureThread?.join(2_000) // a restart must not leave two capture threads running
+    captureThread = null
+    rms = 0.0
     if (pathOn) {
       runCatching { audioManager.setParameters("fm_record=0") }
       runCatching { setFmAudioPath(false) }
@@ -133,7 +138,11 @@ class FmEngine() : IFmEngine.Stub() {
     // HAL 2.0 only allows sessions with audio
     return rm.openTuner(modules[0].id, null, true, object : RadioTuner.Callback() {
       override fun onProgramInfoChanged(info: RadioManager.ProgramInfo) {
-        runCatching { khz = info.selector.primaryId.value.toInt() }
+        runCatching {
+          val k = info.selector.primaryId.value.toInt()
+          if (k != khz) { ps = ""; rt = "" } // the name and song belong to the old station
+          khz = k
+        }
         info.metadata?.let { md ->
           md.getString(RadioMetadata.METADATA_KEY_RDS_PS)?.let { ps = it }
           md.getString(RadioMetadata.METADATA_KEY_RDS_RT)?.let { rt = it }
@@ -173,7 +182,7 @@ class FmEngine() : IFmEngine.Stub() {
     check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord not initialized" }
     capturing = true
     rec.startRecording()
-    thread(name = "fm-capture") {
+    captureThread = thread(name = "fm-capture") {
       val buf = ByteArray(4096)
       var sum = 0.0
       var n = 0L
@@ -190,7 +199,7 @@ class FmEngine() : IFmEngine.Stub() {
             i += 2
           }
           val now = System.currentTimeMillis()
-          if (now - windowStart >= 10_000) {
+          if (now - windowStart >= 5_000) {
             rms = sqrt(sum / maxOf(1, n))
             Log.i(TAG, "capture rms=${rms.toInt()} bytes=$bytes khz=$khz ps='${ps.trim()}'")
             sum = 0.0; n = 0; windowStart = now

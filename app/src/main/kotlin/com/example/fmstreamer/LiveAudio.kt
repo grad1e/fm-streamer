@@ -30,6 +30,12 @@ class Broadcaster(private val capacity: Int = 10 * FRAMES_PER_SECOND) {
     (this as Object).notifyAll()
   }
 
+  /** Drops buffered audio (after the radio stops, so nobody later hears stale audio). */
+  @Synchronized fun clear() {
+    first += frames.size
+    frames.clear()
+  }
+
   /** Frame [n] (or the oldest still kept, if [n] is gone), waiting up to [waitMs] for it. */
   @Synchronized fun get(n: Long, waitMs: Long): Pair<Long, ByteArray>? {
     val end = System.currentTimeMillis() + waitMs
