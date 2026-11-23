@@ -29,6 +29,7 @@ class StreamService : Service() {
   @Volatile private var running = false
   @Volatile private var growing = false
   @Volatile private var busy: String? = null // what the FM app is being made to do right now
+  @Volatile private var nextStationRefresh = 0L
   private var warnedNoAccess = false
   private val fmLock = Any()
 
@@ -43,6 +44,15 @@ class StreamService : Service() {
       runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
     }
     thread(name = "watchdog", isDaemon = true) { watchdog() }
+    FmControlService.onStationListClosed = {
+      // someone may have edited the FM app's station list: re-read it
+      thread(isDaemon = true) {
+        Thread.sleep(1_500)
+        log("station list edited on the phone, refreshing")
+        refreshStations()
+        nextStationRefresh = System.currentTimeMillis() + STATIONS_MS
+      }
+    }
     log("service started")
   }
 
@@ -50,6 +60,7 @@ class StreamService : Service() {
 
   override fun onDestroy() {
     running = false
+    FmControlService.onStationListClosed = null
     server?.stop()
     log("service stopped")
     super.onDestroy()
@@ -87,7 +98,10 @@ class StreamService : Service() {
         cleanup()
         nextCleanup = System.currentTimeMillis() + 10 * 60_000L
       }
-      if (stationsCache().isEmpty()) refreshStations()
+      if (stationsCache().isEmpty() || System.currentTimeMillis() >= nextStationRefresh) {
+        refreshStations()
+        nextStationRefresh = System.currentTimeMillis() + STATIONS_MS
+      }
     }
   }
 
@@ -181,7 +195,7 @@ class StreamService : Service() {
     try {
       wakeScreen()
       val list = fm.readStations()
-      if (list.isNotEmpty()) {
+      if (list.isNotEmpty() && list != stationsCache()) {
         stationPrefs.edit().putString("list", list.joinToString(",")).apply()
         log("stations: ${list.joinToString()}")
       }
@@ -286,6 +300,7 @@ class StreamService : Service() {
     const val CHECK_MS = 20_000L
     const val ROTATE_MS = 60 * 60_000L
     const val KEEP = 2
+    const val STATIONS_MS = 30 * 60_000L
 
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
     fun port(c: Context): Int = prefs(c).getInt("port", DEFAULT_PORT)

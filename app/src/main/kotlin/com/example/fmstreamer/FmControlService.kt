@@ -40,7 +40,33 @@ class FmControlService : AccessibilityService() {
     super.onDestroy()
   }
 
-  override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+  /** True while this app is driving the FM app, so its own visits to the station list don't count. */
+  @Volatile private var automating = false
+  private var userOnStationList = false
+
+  /** Notices a person visiting the FM app's Radio Stations screen, and reports when they leave it. */
+  override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+    if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+    if (event.packageName != FM_PKG) return
+    val cls = event.className?.toString() ?: return
+    when {
+      cls.endsWith(".FmFavoriteActivity") -> if (!automating) userOnStationList = true
+      cls.endsWith("Activity") && userOnStationList -> {
+        userOnStationList = false
+        Log.i(TAG, "station list closed by user")
+        onStationListClosed?.invoke()
+      }
+    }
+  }
+
+  private inline fun <T> automate(block: () -> T): T {
+    automating = true
+    try {
+      return block()
+    } finally {
+      automating = false
+    }
+  }
 
   override fun onInterrupt() = Unit
 
@@ -136,8 +162,8 @@ class FmControlService : AccessibilityService() {
   }
 
   /** Frequencies (e.g. "91.9") from the FM app's Radio Stations list. Never triggers a re-scan. */
-  fun readStations(): List<String> {
-    if (!openStationList()) return emptyList()
+  fun readStations(): List<String> = automate {
+    if (!openStationList()) return@automate emptyList()
     scrollListToTop()
     val seen = LinkedHashSet<String>()
     for (i in 0 until 10) {
@@ -146,12 +172,12 @@ class FmControlService : AccessibilityService() {
       Thread.sleep(400)
     }
     leaveStationList()
-    return seen.toList()
+    seen.toList()
   }
 
   /** Tunes by tapping the station in the FM app's Radio Stations list. */
-  fun tune(freq: String): Boolean {
-    if (!openStationList()) return false
+  fun tune(freq: String): Boolean = automate {
+    if (!openStationList()) return@automate false
     scrollListToTop()
     var clicked = false
     for (i in 0 until 10) {
@@ -168,7 +194,7 @@ class FmControlService : AccessibilityService() {
     Thread.sleep(1_500)
     leaveStationList()
     if (!clicked) Log.w(TAG, "station $freq not in list")
-    return clicked && waitFor(4_000) { state().frequency == freq }
+    clicked && waitFor(4_000) { state().frequency == freq }
   }
 
   // ---- delete confirmation ------------------------------------------------------
@@ -202,5 +228,9 @@ class FmControlService : AccessibilityService() {
     @Volatile
     var instance: FmControlService? = null
       private set
+
+    /** Called (on the main thread) when a person leaves the FM app's Radio Stations screen. */
+    @Volatile
+    var onStationListClosed: (() -> Unit)? = null
   }
 }
