@@ -10,6 +10,9 @@ import java.net.SocketException
 import java.net.URLDecoder
 import kotlin.concurrent.thread
 
+/** A point in a recording: where a station change took effect. */
+data class StreamMark(val id: Long, val file: File, val offset: Long)
+
 /**
  * Minimal HTTP server:
  *   GET  /          the listening page
@@ -21,6 +24,7 @@ class HttpServer(
   private val port: Int,
   private val recordings: Recordings,
   private val api: (method: String, path: String, query: Map<String, String>) -> String?,
+  private val marks: (Long) -> StreamMark? = { null },
 ) {
   @Volatile private var server: ServerSocket? = null
 
@@ -57,7 +61,7 @@ class HttpServer(
       }
       val out = c.getOutputStream()
       when (path) {
-        "/stream" -> stream(out)
+        "/stream" -> stream(out, query["mark"]?.toLongOrNull()?.let(marks))
         "/", "/index.html" -> respond(out, "text/html; charset=utf-8", PAGE)
         "/manifest.json" -> respond(out, "application/manifest+json", MANIFEST)
         "/icon.svg" -> respond(out, "image/svg+xml", ICON)
@@ -82,7 +86,7 @@ class HttpServer(
   }
 
   /** Sends the newest recording as it grows; switches when a new recording starts. */
-  private fun stream(out: OutputStream) {
+  private fun stream(out: OutputStream, mark: StreamMark? = null) {
     out.write("HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nCache-Control: no-cache\r\n\r\n".toByteArray())
     val buf = ByteArray(8192)
     var current: File? = null
@@ -102,7 +106,11 @@ class HttpServer(
             raf = RandomAccessFile(latest, "r").also {
               // first file: start ~10 s back (at 224 kbps) so the player's buffer fills at once and
               // sound starts right away instead of waiting for real-time data; later files: from the start
-              if (first) it.seek(maxOf(0L, it.length() - START_BACK_BYTES))
+              // after a station change (mark): start exactly where the new station begins
+              if (first) it.seek(
+                if (mark != null && mark.file == latest) minOf(mark.offset, it.length())
+                else maxOf(0L, it.length() - START_BACK_BYTES)
+              )
             }
             Log.i(TAG, "streaming ${latest.name}")
           }
@@ -205,8 +213,25 @@ h2{font-size:18px;margin:26px 4px 10px}
 const ${'$'} = id => document.getElementById(id);
 const PLAY = '<path fill="currentColor" d="M8 5v14l11-7z"/>';
 const STOP = '<path fill="currentColor" d="M6 6h12v12H6z"/>';
-const audio = new Audio();
-audio.preload = 'none';
+// Two players are used during a station change: the old one keeps playing until the new one
+// actually makes sound, then they swap. Event handlers only act for the current player.
+function makePlayer() {
+  const a = new Audio();
+  a.preload = 'none';
+  a.addEventListener('playing', () => { if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
+  a.addEventListener('error', () => { if (a === audio && want && !changing) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
+  a.addEventListener('ended', () => { if (a === audio && want && !changing) setTimeout(connect, 1000); });
+  return a;
+}
+function stopPlayer(a) { a.pause(); a.removeAttribute('src'); a.load(); }
+function waitPlaying(a, ms) {
+  return new Promise(res => {
+    const t = setTimeout(() => { a.removeEventListener('playing', ok); res(false); }, ms);
+    function ok() { clearTimeout(t); res(true); }
+    a.addEventListener('playing', ok, { once: true });
+  });
+}
+let audio = makePlayer();
 let want = false, status = null, changing = null, lastTime = 0, stuckSince = 0, antennaWarned = false;
 
 function hint(text, bad, spin) {
@@ -251,9 +276,6 @@ ${'$'}('play').onclick = async () => {
     setPlaying(true);
   }
 };
-audio.addEventListener('playing', () => { if (want && !changing && !antennaWarned) hint('Playing'); });
-audio.addEventListener('error', () => { if (want) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
-audio.addEventListener('ended', () => { if (want) setTimeout(connect, 1000); });
 // if the sound freezes for 12 seconds, reconnect
 setInterval(() => {
   if (!want) return;
@@ -270,11 +292,27 @@ async function change(path, label) {
   changing = label;
   render();
   hint('Changing to ' + label + '…', false, true);
-  const ok = await post(path);
+  const r = await postJson(path);
+  if (!r || !r.ok) {
+    changing = null; render();
+    hint('Could not change the station. Please try again.', true);
+    return;
+  }
+  if (want) {
+    // Load the new station from the exact point it started; keep the old one playing until
+    // the new sound begins, so the screen and the sound change together.
+    const next = makePlayer();
+    next.src = '/stream?t=' + Date.now() + (r.mark ? '&mark=' + r.mark : '');
+    next.play().catch(() => {});
+    await waitPlaying(next, 20000);
+    const old = audio;
+    audio = next;
+    stopPlayer(old);
+    lastTime = 0; stuckSince = Date.now();
+  }
   changing = null;
   await refresh();
-  if (!ok) { hint('Could not change the station. Please try again.', true); return; }
-  if (want) { connect(); hint('Playing'); } else hint('Tap the big button to listen');
+  hint(want ? 'Playing' : 'Tap the big button to listen');
 }
 ${'$'}('next').onclick = () => change('/next', 'the next station');
 ${'$'}('prev').onclick = () => change('/prev', 'the previous station');

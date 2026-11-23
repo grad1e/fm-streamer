@@ -34,6 +34,7 @@ class StreamService : Service() {
   @Volatile private var busy: String? = null // what the FM app is being made to do right now
   @Volatile private var nextStationRefresh = 0L
   @Volatile private var lastRestartAt = 0L
+  @Volatile private var lastMark: StreamMark? = null
   private var warnedNoAccess = false
   private val fmLock = Any()
 
@@ -45,7 +46,7 @@ class StreamService : Service() {
     startInForeground()
     running = true
     isRunning = true
-    server = HttpServer(port(this), recordings, ::handleApi).also {
+    server = HttpServer(port(this), recordings, ::handleApi, ::markFor).also {
       runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
     }
     antenna = earphonesConnected(this)
@@ -297,8 +298,25 @@ class StreamService : Service() {
     rememberState()
     // the FM app keeps recording across station changes; restart it if it didn't
     if ((ok || wasOff) && !fm.state().recording) restartRecording()
+    if (ok) markStationChange()
     return ok
   }
+
+  /**
+   * Remembers where in the recording the new station starts, so a listener can reconnect from
+   * exactly there and hear the new station first (not the last seconds of the old one).
+   */
+  private fun markStationChange() {
+    Thread.sleep(MARK_DELAY_MS) // audio from before the change may still be in the encoder
+    val f = recordings.newest() ?: return
+    lastMark = StreamMark(System.currentTimeMillis(), f, f.length())
+  }
+
+  /** Where the latest station change starts in the recording, if [id] matches it. */
+  fun markFor(id: Long): StreamMark? = lastMark?.takeIf { it.id == id }
+
+  private fun changeResult(ok: Boolean): String =
+    if (ok && lastMark != null) """{"ok":true,"mark":${lastMark!!.id}}""" else ok(ok)
 
   private fun step(delta: Int): Boolean {
     val list = stationsCache().ifEmpty { if (refreshStations()) stationsCache() else return false }
@@ -313,9 +331,9 @@ class StreamService : Service() {
   private fun handleApi(method: String, path: String, query: Map<String, String>): String? = when {
     path == "/status" -> statusJson()
     method != "POST" -> null
-    path == "/tune" -> query["f"]?.let { ok(tune(it)) } ?: """{"ok":false,"error":"missing f"}"""
-    path == "/next" -> ok(step(+1))
-    path == "/prev" -> ok(step(-1))
+    path == "/tune" -> query["f"]?.let { changeResult(tune(it)) } ?: """{"ok":false,"error":"missing f"}"""
+    path == "/next" -> changeResult(step(+1))
+    path == "/prev" -> changeResult(step(-1))
     path == "/refresh-stations" -> ok(refreshStations())
     path == "/restart" -> ok(restartRecording())
     path == "/radio/on" -> ok(radioOn())
@@ -407,6 +425,7 @@ class StreamService : Service() {
     const val ROTATE_MS = 60 * 60_000L
     const val KEEP = 2
     const val STATIONS_MS = 30 * 60_000L
+    const val MARK_DELAY_MS = 1_000L
     const val ACTION_STOP = "me.daryl.fmstreamer.STOP"
 
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
