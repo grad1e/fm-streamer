@@ -54,6 +54,14 @@ class StreamService : Service() {
     getSystemService(AudioManager::class.java).registerAudioDeviceCallback(deviceCallback, null)
     if (!antenna) { log("earphones (antenna) unplugged"); updateNotification() }
     thread(name = "watchdog", isDaemon = true) { watchdog() }
+    FmControlService.onUserPower = { on ->
+      // someone used the FM app's power button: treat it like the web page's Play/Stop
+      if (on != radioWanted(this)) {
+        setRadioWanted(this, on)
+        log("radio turned ${if (on) "on" else "off"} on the phone")
+        if (on) thread(isDaemon = true) { restartRecording() } else growing = false
+      }
+    }
     FmControlService.onStationListClosed = {
       // someone may have edited the FM app's station list: re-read it
       thread(isDaemon = true) {
@@ -80,6 +88,7 @@ class StreamService : Service() {
     isRunning = false
     listenerCount = 0
     FmControlService.onStationListClosed = null
+    FmControlService.onUserPower = null
     getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
     server?.stop()
     log("service stopped")

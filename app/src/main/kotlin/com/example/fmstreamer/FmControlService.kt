@@ -42,10 +42,12 @@ class FmControlService : AccessibilityService() {
 
   /** True while this app is driving the FM app, so its own visits to the station list don't count. */
   @Volatile private var automating = false
+  @Volatile private var lastOwnClickAt = 0L
   private var userOnStationList = false
 
   /** Notices a person visiting the FM app's Radio Stations screen, and reports when they leave it. */
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+    if (event?.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) return onClicked(event)
     if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
     if (event.packageName != FM_PKG) return
     val cls = event.className?.toString() ?: return
@@ -80,9 +82,23 @@ class FmControlService : AccessibilityService() {
 
   private fun node(id: String): AccessibilityNodeInfo? = nodes(id).firstOrNull()
 
+  /** A person (not this app) tapped the FM app's power button: report whether the radio is now on. */
+  private fun onClicked(event: AccessibilityEvent) {
+    if (event.packageName != FM_PKG) return
+    if (System.currentTimeMillis() - lastOwnClickAt < OWN_CLICK_MS) return // our own click
+    if (event.source?.viewIdResourceName != "$FM_PKG:id/play_button") return
+    Thread {
+      Thread.sleep(1_500) // let the FM app switch and update its button
+      val on = state().playing
+      Log.i(TAG, "power button pressed by user: radio ${if (on) "on" else "off"}")
+      onUserPower?.invoke(on)
+    }.start()
+  }
+
   private fun clickNode(start: AccessibilityNodeInfo): Boolean {
     var n = start
     while (!n.isClickable) n = n.parent ?: return false
+    lastOwnClickAt = System.currentTimeMillis()
     return n.performAction(ACTION_CLICK)
   }
 
@@ -232,5 +248,11 @@ class FmControlService : AccessibilityService() {
     /** Called (on the main thread) when a person leaves the FM app's Radio Stations screen. */
     @Volatile
     var onStationListClosed: (() -> Unit)? = null
+
+    /** Called when a person turns the FM radio on (true) or off (false) with its power button. */
+    @Volatile
+    var onUserPower: ((Boolean) -> Unit)? = null
+
+    private const val OWN_CLICK_MS = 3_000L
   }
 }

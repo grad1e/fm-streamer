@@ -290,7 +290,10 @@ ${'$'}('play').onclick = async () => {
 setInterval(() => {
   if (!want) return;
   if (audio.currentTime > lastTime) { lastTime = audio.currentTime; stuckSince = Date.now(); return; }
-  if (Date.now() - stuckSince > 12000) { hint('Reconnecting…', false, true); connect(); }
+  if (Date.now() - stuckSince > 12000) {
+    if (status && status.radioWanted === false) { refresh(); return; }
+    hint('Reconnecting…', false, true); connect();
+  }
 }, 2000);
 
 async function postJson(path) {
@@ -373,6 +376,11 @@ async function refresh() {
       antennaWarned = false;
       if (want) { hint('Reconnecting…', false, true); setTimeout(connect, 6000); }
       else hint('Tap the big button to listen');
+    }
+    else if (!changing && want && status.radioWanted === false) {
+      // the radio was turned off elsewhere (on the phone): stop here too, like the Stop button
+      setPlaying(false);
+      hint('The radio was turned off. Tap the big button to turn it on.');
     }
     else if (!changing && !want && status.radioWanted === false) hint('The radio is off. Tap the big button to turn it on.');
   } catch (e) {
