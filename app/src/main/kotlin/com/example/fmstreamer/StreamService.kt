@@ -1,0 +1,313 @@
+package com.example.fmstreamer
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.ServiceCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.NetworkInterface
+import kotlin.concurrent.thread
+
+/**
+ * Foreground service: serves the live FM recording over HTTP and keeps the stock FM app
+ * recording (restarts it if it stops, rotates files hourly, deletes only its own old files).
+ */
+class StreamService : Service() {
+
+  private lateinit var recordings: Recordings
+  private var server: HttpServer? = null
+  @Volatile private var running = false
+  @Volatile private var growing = false
+  @Volatile private var busy: String? = null // what the FM app is being made to do right now
+  private var warnedNoAccess = false
+  private val fmLock = Any()
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    recordings = Recordings(this)
+    startInForeground()
+    running = true
+    server = HttpServer(port(this), recordings, ::handleApi).also {
+      runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
+    }
+    thread(name = "watchdog", isDaemon = true) { watchdog() }
+    log("service started")
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+  override fun onDestroy() {
+    running = false
+    server?.stop()
+    log("service stopped")
+    super.onDestroy()
+  }
+
+  // ---- watchdog -------------------------------------------------------------
+
+  private fun watchdog() {
+    Thread.sleep(5_000) // let things settle after boot
+    var last = recordings.newest()?.length() ?: -1L
+    var nextCleanup = 0L
+    while (running) {
+      Thread.sleep(CHECK_MS)
+      val f = recordings.newest()
+      val size = f?.length() ?: -1L
+      growing = size > last
+      rememberState()
+      when {
+        !growing -> {
+          log("recording not growing (${f?.name}), recovering")
+          restartRecording()
+        }
+        f != null && (recordings.startedAt(f) ?: Long.MAX_VALUE) < System.currentTimeMillis() - ROTATE_MS -> {
+          log("rotating ${f.name}")
+          restartRecording()
+          nextCleanup = 0L
+        }
+      }
+      last = recordings.newest()?.length() ?: -1L
+      if (recordings.newest() == null && !warnedNoAccess) {
+        warnedNoAccess = true
+        log("can't see any recordings: grant Music and audio (or All files access)")
+      }
+      if (System.currentTimeMillis() >= nextCleanup) {
+        cleanup()
+        nextCleanup = System.currentTimeMillis() + 10 * 60_000L
+      }
+      if (stationsCache().isEmpty()) refreshStations()
+    }
+  }
+
+  private fun cleanup() = synchronized(fmLock) {
+    val old = recordings.oldOwn(KEEP)
+    if (old.isEmpty()) return
+    busy = "cleaning up"
+    try {
+      wakeScreen()
+      val deleted = recordings.delete(old)
+      deleted.forEach { log("deleted ${it.name}") }
+      if (deleted.size < old.size) log("could not delete ${(old - deleted.toSet()).map { it.name }}")
+    } finally {
+      busy = null
+      FmControlService.instance?.bringToFront()
+    }
+  }
+
+  private fun restartRecording(): Boolean = synchronized(fmLock) {
+    val fm = FmControlService.instance ?: run { log("accessibility service off, can't control FM app"); return false }
+    busy = "starting recording"
+    try {
+      wakeScreen()
+      if (!fm.bringToFront()) return false
+      if (!fm.state().playing) {
+        log("radio off, turning on")
+        fm.click("play_button")
+        Thread.sleep(4_000)
+      }
+      if (fm.state().recording) {
+        fm.click("button_record")
+        Thread.sleep(2_000)
+      }
+      val before = recordings.newest()
+      fm.click("button_record")
+      Thread.sleep(3_000)
+      val now = recordings.newest()
+      if (now != null && now != before) {
+        recordings.markOwn(now)
+        growing = true
+        log("recording started: ${now.name}")
+        return true
+      }
+      log("recording did not start")
+      return false
+    } finally {
+      busy = null
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun wakeScreen() {
+    val pm = getSystemService(PowerManager::class.java)
+    if (pm.isInteractive) return
+    pm.newWakeLock(
+      PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "fmstreamer:wake"
+    ).acquire(10_000)
+    Thread.sleep(1_000)
+  }
+
+  // ---- stations ---------------------------------------------------------------
+
+  private val stationPrefs by lazy { getSharedPreferences("stations", MODE_PRIVATE) }
+
+  private fun stationsCache(): List<String> =
+    stationPrefs.getString("list", null)?.split(",")?.filter { it.isNotBlank() }.orEmpty()
+
+  private fun names(): JSONObject = JSONObject(stationPrefs.getString("names", "{}")!!)
+
+  @Volatile private var lastState: FmControlService.FmState? = null
+
+  /** Reads the FM screen; learns station names (RDS) and remembers the current frequency. */
+  private fun rememberState(): FmControlService.FmState? {
+    val st = FmControlService.instance?.let { runCatching { it.state() }.getOrNull() } ?: return lastState
+    if (st.frequency == null) return lastState
+    if (st.station != null) {
+      val n = names()
+      if (n.optString(st.frequency) != st.station) {
+        n.put(st.frequency, st.station)
+        stationPrefs.edit().putString("names", n.toString()).apply()
+      }
+    }
+    lastState = st
+    stationPrefs.edit().putString("current", st.frequency).apply()
+    return st
+  }
+
+  private fun refreshStations(): Boolean = synchronized(fmLock) {
+    val fm = FmControlService.instance ?: return false
+    busy = "reading stations"
+    try {
+      wakeScreen()
+      val list = fm.readStations()
+      if (list.isNotEmpty()) {
+        stationPrefs.edit().putString("list", list.joinToString(",")).apply()
+        log("stations: ${list.joinToString()}")
+      }
+      return list.isNotEmpty()
+    } finally {
+      busy = null
+    }
+  }
+
+  private fun tune(freq: String): Boolean {
+    val fm = FmControlService.instance ?: return false
+    val ok = synchronized(fmLock) {
+      busy = "changing to $freq"
+      try {
+        wakeScreen()
+        fm.tune(freq)
+      } finally {
+        busy = null
+      }
+    }
+    log(if (ok) "tuned to $freq" else "could not tune to $freq")
+    rememberState()
+    // the FM app keeps recording across station changes; restart it if it didn't
+    if (ok && !fm.state().recording) restartRecording()
+    return ok
+  }
+
+  private fun step(delta: Int): Boolean {
+    val list = stationsCache().ifEmpty { if (refreshStations()) stationsCache() else return false }
+    val cur = rememberState()?.frequency ?: stationPrefs.getString("current", null)
+    val i = list.indexOf(cur)
+    val next = if (i < 0) list.first() else list[(i + delta).mod(list.size)]
+    return tune(next)
+  }
+
+  // ---- HTTP API ---------------------------------------------------------------
+
+  private fun handleApi(method: String, path: String, query: Map<String, String>): String? = when {
+    path == "/status" -> statusJson()
+    method != "POST" -> null
+    path == "/tune" -> query["f"]?.let { ok(tune(it)) } ?: """{"ok":false,"error":"missing f"}"""
+    path == "/next" -> ok(step(+1))
+    path == "/prev" -> ok(step(-1))
+    path == "/refresh-stations" -> ok(refreshStations())
+    path == "/restart" -> ok(restartRecording())
+    else -> null
+  }
+
+  private fun ok(b: Boolean) = """{"ok":$b}"""
+
+  private fun statusJson(): String {
+    val st = if (busy == null) rememberState() else lastState
+    val names = names()
+    val current = st?.frequency ?: stationPrefs.getString("current", null)
+    return JSONObject().apply {
+      put("ok", FmControlService.instance != null)
+      put("busy", busy ?: JSONObject.NULL)
+      put("live", growing)
+      put("radioOn", st?.playing ?: JSONObject.NULL)
+      put("frequency", current ?: JSONObject.NULL)
+      put("station", current?.let { names.optString(it).ifEmpty { null } } ?: JSONObject.NULL)
+      put("song", st?.radioText?.takeIf { st.frequency == current } ?: JSONObject.NULL)
+      put("stations", JSONArray().apply {
+        stationsCache().forEach { f ->
+          put(JSONObject().put("f", f).put("name", names.optString(f).ifEmpty { JSONObject.NULL }))
+        }
+      })
+    }.toString()
+  }
+
+  // ---- notification & log ---------------------------------------------------
+
+  private fun startInForeground() {
+    val nm = getSystemService(NotificationManager::class.java)
+    nm.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_LOW))
+    val open = PendingIntent.getActivity(
+      this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+    )
+    val n = Notification.Builder(this, CHANNEL)
+      .setSmallIcon(android.R.drawable.ic_media_play)
+      .setContentTitle("FM Streamer running")
+      .setContentText(addresses().joinToString("  ") { "http://$it:${port(this)}" })
+      .setContentIntent(open)
+      .setOngoing(true)
+      .build()
+    ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+  }
+
+  private fun log(msg: String) {
+    Log.i(TAG, msg)
+    logFile(this).appendText("${java.time.LocalDateTime.now().withNano(0)} $msg\n")
+    if (logFile(this).length() > 200_000) {
+      val tail = logFile(this).readLines().takeLast(500)
+      logFile(this).writeText(tail.joinToString("\n", postfix = "\n"))
+    }
+  }
+
+  companion object {
+    const val TAG = "FmStream"
+    const val DEFAULT_PORT = 8000
+    const val CHANNEL = "stream"
+    const val CHECK_MS = 20_000L
+    const val ROTATE_MS = 60 * 60_000L
+    const val KEEP = 2
+
+    private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    fun port(c: Context): Int = prefs(c).getInt("port", DEFAULT_PORT)
+
+    /** Saves the port and restarts the service so the server listens on it. */
+    fun setPort(c: Context, port: Int) {
+      prefs(c).edit().putInt("port", port).commit()
+      c.stopService(Intent(c, StreamService::class.java))
+      start(c)
+    }
+
+    fun logFile(c: Context) = File(c.filesDir, "watchdog.log")
+
+    fun start(c: Context) = c.startForegroundService(Intent(c, StreamService::class.java))
+
+    /** IPv4 addresses (Wi-Fi, Tailscale) to show the user. */
+    fun addresses(): List<String> = runCatching {
+      NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback }
+        .flatMap { it.inetAddresses.toList() }
+        .filter { it is java.net.Inet4Address }
+        .map { it.hostAddress!! }
+    }.getOrDefault(emptyList())
+  }
+}

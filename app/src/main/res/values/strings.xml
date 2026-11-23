@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">FM Streamer</string>
+    <string name="accessibility_description">Lets FM Streamer press Play, Record and station buttons in the FM Radio app, so it can keep recording and change stations remotely. It only reads the FM Radio app.</string>
+</resources>
