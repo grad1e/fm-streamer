@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# test captures
+experiments/*.wav
+radio-stubs/build/

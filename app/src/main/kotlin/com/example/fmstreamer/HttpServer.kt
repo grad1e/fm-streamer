@@ -27,6 +27,8 @@ class HttpServer(
   private val marks: (Long) -> StreamMark? = { null },
   private val onListen: () -> Unit = {},
   private val onLeave: () -> Unit = {},
+  /** In direct FM mode: the live AAC audio; null in FM-app (recording) mode. */
+  private val live: () -> Broadcaster? = { null },
 ) {
   @Volatile private var server: ServerSocket? = null
 
@@ -63,7 +65,11 @@ class HttpServer(
       }
       val out = c.getOutputStream()
       when (path) {
-        "/stream" -> stream(out, query["mark"]?.toLongOrNull()?.let(marks))
+        "/stream" -> {
+          val b = live()
+          if (b != null) liveStream(out, b, query["mark"]?.toLongOrNull())
+          else stream(out, query["mark"]?.toLongOrNull()?.let(marks))
+        }
         "/", "/index.html" -> respond(out, "text/html; charset=utf-8", PAGE)
         "/manifest.json" -> respond(out, "application/manifest+json", MANIFEST)
         "/icon.svg" -> respond(out, "image/svg+xml", ICON)
@@ -128,8 +134,32 @@ class HttpServer(
     }
   }
 
+  /**
+   * Direct mode: sends AAC frames as they're encoded. A new listener first gets a short burst of
+   * recent audio so playback starts at once; after a station change ([mark]) it starts exactly
+   * where the new station begins.
+   */
+  private fun liveStream(out: OutputStream, b: Broadcaster, mark: Long?) {
+    out.write("HTTP/1.0 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-cache\r\n\r\n".toByteArray())
+    listeners.incrementAndGet()
+    onListen()
+    try {
+      var n = mark?.takeIf { it <= b.next + Broadcaster.FRAMES_PER_SECOND } ?: (b.next - BURST_FRAMES)
+      while (true) {
+        val (got, frame) = b.get(n, 5_000) ?: continue // radio off: wait for audio to come back
+        out.write(frame)
+        n = got + 1
+      }
+    } finally {
+      listeners.decrementAndGet()
+      onLeave()
+    }
+  }
+
   companion object {
     const val TAG = "FmHttp"
+    /** Recent audio sent to a new listener so its player starts straight away (~2 s). */
+    const val BURST_FRAMES = 2 * Broadcaster.FRAMES_PER_SECOND
     const val START_BACK_BYTES = 280_000L // ~10 s of 224 kbps MP3
 
     val ICON = """

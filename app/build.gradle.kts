@@ -27,7 +27,7 @@ android {
   }
   buildFeatures {
     compose = true
-    aidl = false
+    aidl = true
     buildConfig = false
     shaders = false
   }
@@ -48,6 +48,10 @@ dependencies {
   implementation(composeBom)
   androidTestImplementation(composeBom)
 
+  // Direct FM mode: Shizuku runs our engine as the adb shell user; stubs for the hidden radio API
+  implementation(libs.shizuku.api)
+  implementation(libs.shizuku.provider)
+  compileOnly(project(":radio-stubs"))
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.lifecycle.runtime.ktx)

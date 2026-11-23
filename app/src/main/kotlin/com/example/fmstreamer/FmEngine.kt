@@ -1,0 +1,230 @@
+package com.example.fmstreamer
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.hardware.radio.ProgramSelector
+import android.hardware.radio.RadioManager
+import android.hardware.radio.RadioMetadata
+import android.hardware.radio.RadioTuner
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import org.json.JSONObject
+import java.io.IOException
+import java.io.OutputStream
+import java.lang.reflect.Method
+import kotlin.concurrent.thread
+import kotlin.math.sqrt
+
+/**
+ * Drives the FM radio directly, without the stock FM app. Runs in a Shizuku user service as the
+ * adb shell user, which (unlike normal apps) may use Android's broadcast-radio API and capture the
+ * FM tuner's audio. Sequence found by watching the FM app: open a tuner session and tune; switch
+ * on the Unisoc FM audio path; unmute; `fm_record=1`; then record from the FM tuner source.
+ */
+@SuppressLint("MissingPermission", "PrivateApi", "DiscouragedPrivateApi")
+class FmEngine() : IFmEngine.Stub() {
+
+  /** Shizuku prefers this constructor; we use the system context like the adb test did. */
+  @Suppress("UNUSED_PARAMETER")
+  constructor(context: Context) : this()
+
+  private val ctx: Context = systemContext()
+  private val audioManager = ctx.getSystemService(AudioManager::class.java)
+  private val callbacks = HandlerThread("fm-engine").apply { start() }
+  private val lock = Any()
+
+  private var tuner: RadioTuner? = null
+  private var pathOn = false
+  @Volatile private var khz = 0
+  @Volatile private var ps = ""
+  @Volatile private var rt = ""
+  @Volatile private var capturing = false
+  @Volatile private var pcmOut: OutputStream? = null
+  @Volatile private var bytes = 0L
+  @Volatile private var rms = 0.0
+
+  // ---- IFmEngine ------------------------------------------------------------
+
+  override fun start(khz: Int): Boolean = synchronized(lock) {
+    try {
+      val t = tuner ?: openTuner() ?: return false
+      tuner = t
+      t.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, khz))
+      this.khz = khz
+      if (!pathOn) {
+        setFmAudioPath(true)
+        audioManager.setParameters("FM_mute=0")
+        audioManager.setParameters("fm_record=1")
+        pathOn = true
+      }
+      if (!capturing) startCapture()
+      Log.i(TAG, "started at $khz")
+      true
+    } catch (e: Throwable) {
+      Log.e(TAG, "start failed", e)
+      false
+    }
+  }
+
+  override fun stop(): Unit = synchronized(lock) {
+    capturing = false
+    if (pathOn) {
+      runCatching { audioManager.setParameters("fm_record=0") }
+      runCatching { setFmAudioPath(false) }
+      pathOn = false
+    }
+    runCatching { tuner?.close() }
+    tuner = null
+    Log.i(TAG, "stopped")
+    Unit
+  }
+
+  override fun tune(khz: Int): Boolean = synchronized(lock) {
+    val t = tuner ?: return false
+    return try {
+      ps = ""; rt = ""
+      t.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, khz))
+      this.khz = khz
+      true
+    } catch (e: Throwable) {
+      Log.e(TAG, "tune failed", e)
+      false
+    }
+  }
+
+  override fun status(): String = JSONObject()
+    .put("on", tuner != null && capturing)
+    .put("khz", khz)
+    .put("ps", ps.trim())
+    .put("rt", rt.trim())
+    .put("bytes", bytes)
+    .put("rms", rms)
+    .toString()
+
+  override fun audio(): ParcelFileDescriptor {
+    val (read, write) = ParcelFileDescriptor.createPipe()
+    val old = pcmOut
+    pcmOut = ParcelFileDescriptor.AutoCloseOutputStream(write)
+    runCatching { old?.close() }
+    return read
+  }
+
+  override fun forceStop(pkg: String) {
+    runCatching { Runtime.getRuntime().exec(arrayOf("am", "force-stop", pkg)).waitFor() }
+  }
+
+  override fun destroy() {
+    stop()
+    System.exit(0)
+  }
+
+  // ---- internals --------------------------------------------------------------
+
+  private fun openTuner(): RadioTuner? {
+    val rm = RadioManager(ctx)
+    val modules = ArrayList<RadioManager.ModuleProperties>()
+    rm.listModules(modules)
+    if (modules.isEmpty()) { Log.e(TAG, "no radio module"); return null }
+    // HAL 2.0 only allows sessions with audio
+    return rm.openTuner(modules[0].id, null, true, object : RadioTuner.Callback() {
+      override fun onProgramInfoChanged(info: RadioManager.ProgramInfo) {
+        runCatching { khz = info.selector.primaryId.value.toInt() }
+        info.metadata?.let { md ->
+          md.getString(RadioMetadata.METADATA_KEY_RDS_PS)?.let { ps = it }
+          md.getString(RadioMetadata.METADATA_KEY_RDS_RT)?.let { rt = it }
+        }
+      }
+
+      override fun onError(status: Int) {
+        Log.w(TAG, "tuner error $status")
+      }
+
+      override fun onControlChanged(control: Boolean) {
+        Log.w(TAG, "tuner control: $control")
+      }
+    }, Handler(callbacks.looper)).also { Log.i(TAG, "tuner opened: $it") }
+  }
+
+  private val fmPath: Pair<Any, Method> by lazy {
+    val cls = Class.forName("android.media.UnisocAudioManager")
+    val uam = cls.getMethod("getInstance", Context::class.java).invoke(null, ctx)!!
+    uam to cls.getMethod(
+      "setDeviceConnectionStateForFM", Int::class.java, Int::class.java, String::class.java, String::class.java
+    )
+  }
+
+  private fun setFmAudioPath(on: Boolean) {
+    val (uam, m) = fmPath
+    m.invoke(uam, AUDIO_DEVICE_OUT_FM, if (on) 1 else 0, "", "")
+  }
+
+  private fun startCapture() {
+    val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+    @Suppress("DEPRECATION")
+    val rec = AudioRecord(
+      AUDIO_SOURCE_FM_TUNER, RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT,
+      maxOf(min * 4, 65536)
+    )
+    check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord not initialized" }
+    capturing = true
+    rec.startRecording()
+    thread(name = "fm-capture") {
+      val buf = ByteArray(4096)
+      var sum = 0.0
+      var n = 0L
+      var windowStart = System.currentTimeMillis()
+      try {
+        while (capturing) {
+          val r = rec.read(buf, 0, buf.size)
+          if (r <= 0) { Log.w(TAG, "read $r"); Thread.sleep(50); continue }
+          bytes += r
+          var i = 0
+          while (i + 1 < r) {
+            val s = ((buf[i].toInt() and 0xff) or (buf[i + 1].toInt() shl 8)).toShort().toInt()
+            sum += (s * s).toDouble(); n++
+            i += 2
+          }
+          val now = System.currentTimeMillis()
+          if (now - windowStart >= 10_000) {
+            rms = sqrt(sum / maxOf(1, n))
+            Log.i(TAG, "capture rms=${rms.toInt()} bytes=$bytes khz=$khz ps='${ps.trim()}'")
+            sum = 0.0; n = 0; windowStart = now
+          }
+          val out = pcmOut
+          if (out != null) {
+            try {
+              out.write(buf, 0, r)
+            } catch (_: IOException) {
+              if (pcmOut === out) pcmOut = null // reader went away
+            }
+          }
+        }
+      } finally {
+        rec.stop()
+        rec.release()
+        Log.i(TAG, "capture ended")
+      }
+    }
+  }
+
+  companion object {
+    const val TAG = "FmEngine"
+    const val RATE = 44100
+    /** MediaRecorder.AudioSource.RADIO_TUNER (hidden). */
+    const val AUDIO_SOURCE_FM_TUNER = 1998
+    /** AUDIO_DEVICE_OUT_FM. */
+    const val AUDIO_DEVICE_OUT_FM = 0x100000
+
+    private fun systemContext(): Context {
+      val at = Class.forName("android.app.ActivityThread")
+      val current = at.getMethod("currentActivityThread").invoke(null)
+        ?: at.getMethod("systemMain").invoke(null)
+      return at.getMethod("getSystemContext").invoke(current) as Context
+    }
+  }
+}

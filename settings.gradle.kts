@@ -33,3 +33,4 @@ plugins {
 rootProject.name = "FM Streamer"
 
 include(":app")
+include(":radio-stubs")

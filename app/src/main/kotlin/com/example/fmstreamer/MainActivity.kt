@@ -83,7 +83,8 @@ class MainActivity : ComponentActivity() {
         when {
           !running -> "○ Stopped: radio, recording and web page are off"
           !earphones -> "⚠ Earphones unplugged: plug them back in (they're the FM antenna)"
-          else -> "● Streaming · ${StreamService.listenersText(StreamService.listenerCount)}"
+          else -> "● Streaming" + (if (DirectRadio.engine != null) " (direct)" else " (via FM app)") +
+            " · ${StreamService.listenersText(StreamService.listenerCount)}"
         },
         color = if (running && earphones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
       )
@@ -104,6 +105,18 @@ class MainActivity : ComponentActivity() {
       PortSetting(port)
 
       Text("Setup", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+      Check("Shizuku: direct FM mode (instant station changes, no FM app)", DirectRadio.engine != null) {
+        when {
+          DirectRadio.needsPermission() -> rikka.shizuku.Shizuku.requestPermission(3)
+          DirectRadio.shizukuRunning() -> { DirectRadio.bind(applicationContext) }
+          else -> packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let(::startActivity)
+        }
+      }
+      Text(
+        "Without Shizuku (e.g. right after a reboot) the app falls back to driving the FM app, " +
+          "which needs the items below. Start Shizuku from its app (Wireless debugging) to switch back.",
+        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
       Check("Music and audio (read recordings to stream)", audio) {
         requestPermissions(arrayOf(audioPerm), 2)
       }

@@ -16,14 +16,21 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import org.json.JSONArray
+import rikka.shizuku.Shizuku
 import org.json.JSONObject
 import java.io.File
 import java.net.NetworkInterface
 import kotlin.concurrent.thread
 
 /**
- * Foreground service: serves the live FM recording over HTTP and keeps the stock FM app
- * recording (restarts it if it stops, rotates files hourly, deletes only its own old files).
+ * Foreground service: serves the FM radio over HTTP, in one of two modes.
+ *
+ * Direct mode (when Shizuku is running): [FmEngine] drives the radio itself and our app encodes its
+ * live audio to AAC. Station changes are instant and the FM app isn't used.
+ *
+ * FM-app mode (fallback, e.g. after a reboot before Shizuku is started): keeps the stock FM app
+ * recording via accessibility and streams the growing recording (restarts it if it stops, rotates
+ * files hourly, deletes only its own old files).
  */
 class StreamService : Service() {
 
@@ -39,6 +46,18 @@ class StreamService : Service() {
   private var warnedNoAccess = false
   private val fmLock = Any()
 
+  // direct mode
+  private val live = Broadcaster()
+  private var encoder: AacEncoder? = null
+  @Volatile private var liveMark: Long? = null
+  @Volatile private var engineStatus: JSONObject? = null
+  private val directLock = Any()
+  /** Which mode we last switched to (both a binder death and a disconnect report the same loss). */
+  @Volatile private var inDirect = false
+
+  /** True while the direct FM engine is connected (Shizuku running and permitted). */
+  private val direct: Boolean get() = DirectRadio.engine != null
+
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onCreate() {
@@ -47,16 +66,22 @@ class StreamService : Service() {
     startInForeground()
     running = true
     isRunning = true
-    server = HttpServer(port(this), recordings, ::handleApi, ::markFor, ::onListen, ::onLeave).also {
+    server = HttpServer(
+      port(this), recordings, ::handleApi, ::markFor, ::onListen, ::onLeave, live = { if (direct) live else null },
+    ).also {
       runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
     }
     antenna = earphonesConnected(this)
     getSystemService(AudioManager::class.java).registerAudioDeviceCallback(deviceCallback, null)
     if (!antenna) { log("earphones (antenna) unplugged"); updateNotification() }
     thread(name = "watchdog", isDaemon = true) { watchdog() }
+    DirectRadio.onEngine = { connected -> thread(isDaemon = true) { onEngineChanged(connected) } }
+    Shizuku.addBinderReceivedListenerSticky(shizukuUp)
+    Shizuku.addBinderDeadListener(shizukuDown)
+    Shizuku.addRequestPermissionResultListener(shizukuAllowed)
     FmControlService.onUserPower = { on ->
       // someone used the FM app's power button: treat it like the web page's Play/Stop
-      if (on != radioWanted(this)) {
+      if (!direct && on != radioWanted(this)) {
         setRadioWanted(this, on)
         log("radio turned ${if (on) "on" else "off"} on the phone")
         if (on) thread(isDaemon = true) { restartRecording() } else growing = false
@@ -64,7 +89,7 @@ class StreamService : Service() {
     }
     FmControlService.onStationListClosed = {
       // someone may have edited the FM app's station list: re-read it
-      thread(isDaemon = true) {
+      if (!direct) thread(isDaemon = true) {
         Thread.sleep(1_500)
         log("station list edited on the phone, refreshing")
         refreshStations()
@@ -89,6 +114,13 @@ class StreamService : Service() {
     listenerCount = 0
     FmControlService.onStationListClosed = null
     FmControlService.onUserPower = null
+    Shizuku.removeBinderReceivedListener(shizukuUp)
+    Shizuku.removeBinderDeadListener(shizukuDown)
+    Shizuku.removeRequestPermissionResultListener(shizukuAllowed)
+    DirectRadio.onEngine = null
+    encoder?.stop()
+    DirectRadio.engine?.let { e -> thread(isDaemon = true) { runCatching { e.stop() } } }
+    DirectRadio.unbind(this)
     getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
     server?.stop()
     log("service stopped")
@@ -116,7 +148,7 @@ class StreamService : Service() {
       return
     }
     log("earphones plugged back in")
-    if (running && radioWanted(this)) thread(isDaemon = true) {
+    if (running && radioWanted(this) && !direct) thread(isDaemon = true) {
       Thread.sleep(2_000) // let the FM app notice the antenna
       restartRecording()
     }
@@ -131,6 +163,7 @@ class StreamService : Service() {
     while (running) {
       Thread.sleep(CHECK_MS)
       if (!running) break
+      if (direct) { directCheck(); continue }
       val f = recordings.newest()
       val size = f?.length() ?: -1L
       growing = size > last
@@ -274,6 +307,12 @@ class StreamService : Service() {
 
   /** Radio off from the web page: stop recording, press the FM app's power button. */
   private fun radioOff(reason: String = "from the web page"): Boolean = synchronized(fmLock) {
+    if (direct) {
+      setRadioWanted(this, false)
+      stopDirect()
+      log("radio turned off ($reason)")
+      return true
+    }
     val fm = FmControlService.instance ?: return false
     setRadioWanted(this, false)
     busy = "turning the radio off"
@@ -297,7 +336,7 @@ class StreamService : Service() {
     if (radioWanted(this)) return
     setRadioWanted(this, true) // right away, so a second listener doesn't start it twice
     log("radio turned on (a listener connected)")
-    thread(name = "radio-on") { restartRecording() }
+    thread(name = "radio-on") { ensureOn() }
   }
 
   private fun onLeave() {
@@ -315,10 +354,14 @@ class StreamService : Service() {
   private fun radioOn(): Boolean {
     setRadioWanted(this, true)
     log("radio turned on from the web page")
-    return restartRecording()
+    return ensureOn()
   }
 
+  /** Gets sound flowing: the direct engine, or the FM app's recording. */
+  private fun ensureOn(): Boolean = if (direct) startDirect() else restartRecording()
+
   private fun tune(freq: String): Boolean {
+    if (direct) return tuneDirect(freq)
     val fm = FmControlService.instance ?: return false
     val wasOff = !radioWanted(this)
     if (wasOff) setRadioWanted(this, true) // picking a station means "I want to listen"
@@ -354,15 +397,151 @@ class StreamService : Service() {
   /** Where the latest station change starts in the recording, if [id] matches it. */
   fun markFor(id: Long): StreamMark? = lastMark?.takeIf { it.id == id }
 
-  private fun changeResult(ok: Boolean): String =
-    if (ok && lastMark != null) """{"ok":true,"mark":${lastMark!!.id}}""" else ok(ok)
+  private fun changeResult(ok: Boolean): String {
+    val mark = if (direct) liveMark else lastMark?.id
+    return if (ok && mark != null) """{"ok":true,"mark":$mark}""" else ok(ok)
+  }
 
   private fun step(delta: Int): Boolean {
     val list = stationsCache().ifEmpty { if (refreshStations()) stationsCache() else return false }
-    val cur = rememberState()?.frequency ?: stationPrefs.getString("current", null)
+    val cur = (if (direct) null else rememberState()?.frequency) ?: stationPrefs.getString("current", null)
     val i = list.indexOf(cur)
     val next = if (i < 0) list.first() else list[(i + delta).mod(list.size)]
     return tune(next)
+  }
+
+  // ---- direct mode (Shizuku engine) -------------------------------------------
+
+  private val shizukuUp = Shizuku.OnBinderReceivedListener {
+    if (running && !direct && DirectRadio.bind(this)) Log.i(TAG, "Shizuku available, binding engine")
+  }
+
+  private val shizukuAllowed = Shizuku.OnRequestPermissionResultListener { _, result ->
+    if (result == android.content.pm.PackageManager.PERMISSION_GRANTED && running && !direct) DirectRadio.bind(this)
+  }
+
+  private val shizukuDown = Shizuku.OnBinderDeadListener {
+    thread(isDaemon = true) { onEngineChanged(false) }
+  }
+
+  /** Engine connected: take over from the FM app. Engine lost: hand back to the FM app. */
+  private fun onEngineChanged(connected: Boolean) = synchronized(fmLock) {
+    if (!running || connected == inDirect) return
+    inDirect = connected
+    if (connected) {
+      log("direct mode: Shizuku engine connected")
+      // the FM app must let go of the tuner and audio path
+      runCatching { DirectRadio.engine?.forceStop(FmControlService.FM_PKG) }
+      updateNotification()
+      if (radioWanted(this)) startDirect()
+    } else {
+      log("direct mode lost (Shizuku stopped): back to the FM app")
+      encoder?.stop()
+      encoder = null
+      engineStatus = null
+      updateNotification()
+      if (radioWanted(this) && antenna) thread(isDaemon = true) { restartRecording() }
+    }
+  }
+
+  private fun currentKhz(): Int {
+    val f = stationPrefs.getString("current", null) ?: stationsCache().firstOrNull() ?: "93.5"
+    return (f.toDouble() * 1000).toInt()
+  }
+
+  /** Powers the radio on through the engine and starts encoding its audio. */
+  private fun startDirect(khz: Int = currentKhz()): Boolean = synchronized(directLock) {
+    val e = DirectRadio.engine ?: return false
+    return try {
+      if (!e.start(khz)) { log("engine could not start the radio"); return false }
+      if (encoder == null) {
+        encoder = AacEncoder(live, BITRATE).also { it.start(e.audio()) }
+      }
+      lastRestartAt = System.currentTimeMillis()
+      log("radio on (direct) at ${freqText(khz)}")
+      true
+    } catch (t: Throwable) {
+      log("engine failed: ${t.message}")
+      false
+    }
+  }
+
+  private fun stopDirect() = synchronized(directLock) {
+    encoder?.stop()
+    encoder = null
+    runCatching { DirectRadio.engine?.stop() }
+  }
+
+  private fun tuneDirect(freq: String): Boolean {
+    val khz = (freq.toDouble() * 1000).toInt()
+    val e = DirectRadio.engine ?: return false
+    if (!radioWanted(this)) setRadioWanted(this, true) // picking a station means "I want to listen"
+    val before = live.next
+    val ok = if (encoder == null || !isOn(e)) startDirect(khz) else runCatching { e.tune(khz) }.getOrDefault(false)
+    if (!ok) { log("could not tune to $freq"); return false }
+    stationPrefs.edit().putString("current", freq).apply()
+    // the new station's audio reaches the encoder a little after the tune
+    liveMark = maxOf(before, live.next) + TUNE_LATENCY_FRAMES
+    Thread.sleep(LIVE_TUNE_WAIT_MS) // let some of the new station buffer, so a new player starts at once
+    log("tuned to $freq (direct)")
+    return true
+  }
+
+  private fun isOn(e: IFmEngine) = runCatching { JSONObject(e.status()).optBoolean("on") }.getOrDefault(false)
+
+  /** Watchdog for direct mode: restart if audio stopped; idle-off when nobody listens. */
+  private fun directCheck() {
+    if ((server?.listeners?.get() ?: 0) > 0) lastListenerAt = System.currentTimeMillis()
+    val flowing = System.currentTimeMillis() - live.lastFrameAt < 5_000
+    growing = flowing
+    when {
+      !radioWanted(this) -> lastListenerAt = System.currentTimeMillis()
+      System.currentTimeMillis() - lastListenerAt > IDLE_MS -> {
+        log("nobody listening for ${IDLE_MS / 60_000} min")
+        radioOff("nobody was listening")
+      }
+      System.currentTimeMillis() - lastRestartAt < CHECK_MS -> Unit
+      !flowing -> {
+        log("direct audio stopped, restarting")
+        stopDirect()
+        startDirect()
+      }
+    }
+  }
+
+  private fun freqText(khz: Int) = String.format(java.util.Locale.US, "%.1f", khz / 1000.0)
+
+  private fun directStatusJson(): String {
+    val st = runCatching { JSONObject(DirectRadio.engine!!.status()) }.getOrNull()
+    engineStatus = st
+    val on = st?.optBoolean("on") == true
+    val current = st?.optInt("khz")?.takeIf { on && it > 0 }?.let(::freqText)
+      ?: stationPrefs.getString("current", null)
+    val ps = st?.optString("ps").orEmpty()
+    val names = names()
+    // learn station names from RDS, like FM-app mode does from its screen
+    if (on && current != null && ps.isNotBlank() && names.optString(current) != ps) {
+      names.put(current, ps)
+      stationPrefs.edit().putString("names", names.toString()).apply()
+    }
+    return JSONObject().apply {
+      put("ok", true)
+      put("mode", "direct")
+      put("busy", JSONObject.NULL)
+      put("live", System.currentTimeMillis() - live.lastFrameAt < 5_000)
+      put("radioOn", on)
+      put("radioWanted", radioWanted(this@StreamService))
+      put("antenna", antenna)
+      put("listeners", server?.listeners?.get() ?: 0)
+      put("frequency", current ?: JSONObject.NULL)
+      put("station", current?.let { names.optString(it).ifEmpty { null } } ?: JSONObject.NULL)
+      put("song", st?.optString("rt")?.trim()?.ifEmpty { null }?.takeIf { on } ?: JSONObject.NULL)
+      put("stations", JSONArray().apply {
+        stationsCache().forEach { f ->
+          put(JSONObject().put("f", f).put("name", names.optString(f).ifEmpty { JSONObject.NULL }))
+        }
+      })
+    }.toString()
   }
 
   // ---- HTTP API ---------------------------------------------------------------
@@ -373,8 +552,8 @@ class StreamService : Service() {
     path == "/tune" -> query["f"]?.let { changeResult(tune(it)) } ?: """{"ok":false,"error":"missing f"}"""
     path == "/next" -> changeResult(step(+1))
     path == "/prev" -> changeResult(step(-1))
-    path == "/refresh-stations" -> ok(refreshStations())
-    path == "/restart" -> ok(restartRecording())
+    path == "/refresh-stations" -> ok(!direct && refreshStations())
+    path == "/restart" -> ok(if (direct) { stopDirect(); startDirect() } else restartRecording())
     path == "/radio/on" -> ok(radioOn())
     path == "/radio/off" -> {
       // the caller has just disconnected its player; give the server a moment to notice
@@ -390,6 +569,7 @@ class StreamService : Service() {
   private fun ok(b: Boolean) = """{"ok":$b}"""
 
   private fun statusJson(): String {
+    if (direct) return directStatusJson()
     val st = if (busy == null) rememberState() else lastState
     val names = names()
     val current = st?.frequency ?: stationPrefs.getString("current", null)
@@ -431,7 +611,7 @@ class StreamService : Service() {
       .setSmallIcon(android.R.drawable.ic_media_play)
       .setContentTitle(if (antenna) "FM Streamer · ${listenersText(listenerCount)}" else "Earphones unplugged: plug them back in")
       .setContentText(
-        if (antenna) addresses().joinToString("  ") { "http://$it:${port(this)}" }
+        if (antenna) (if (direct) "Direct · " else "") + addresses().joinToString("  ") { "http://$it:${port(this)}" }
         else "The FM radio needs wired earphones as its antenna."
       )
       .setContentIntent(open)
@@ -465,6 +645,12 @@ class StreamService : Service() {
     const val KEEP = 2
     const val STATIONS_MS = 30 * 60_000L
     const val MARK_DELAY_MS = 1_000L
+    /** Direct mode: AAC bitrate of the live stream (~58 MB per hour). */
+    const val BITRATE = 128_000
+    /** Direct mode: frames between a tune and the new station's audio reaching the encoder (~0.3 s). */
+    const val TUNE_LATENCY_FRAMES = 13
+    /** Direct mode: wait after a tune before answering, so the new station is already buffered. */
+    const val LIVE_TUNE_WAIT_MS = 800L
     /** Turn the radio off after this long with nobody connected; it comes back on when someone connects. */
     const val IDLE_MS = 5 * 60_000L
     const val ACTION_STOP = "me.daryl.fmstreamer.STOP"
@@ -520,6 +706,8 @@ class StreamService : Service() {
       prefs(c).edit().putBoolean("enabled", false).apply()
       c.stopService(Intent(c, StreamService::class.java))
       logFile(c).appendText("${java.time.LocalDateTime.now().withNano(0)} stopped: radio and recording off\n")
+      // direct mode: the engine is the radio; the FM app isn't running
+      DirectRadio.engine?.let { e -> thread(isDaemon = true) { runCatching { e.stop() } }; return }
       val fm = FmControlService.instance ?: return
       thread(isDaemon = true) {
         if (!fm.bringToFront()) return@thread
