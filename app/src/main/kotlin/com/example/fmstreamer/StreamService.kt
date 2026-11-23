@@ -455,7 +455,7 @@ class StreamService : Service() {
     const val STATIONS_MS = 30 * 60_000L
     const val MARK_DELAY_MS = 1_000L
     /** Turn the radio off after this long with nobody connected; it comes back on when someone connects. */
-    const val IDLE_MS = 15 * 60_000L
+    const val IDLE_MS = 5 * 60_000L
     const val ACTION_STOP = "me.daryl.fmstreamer.STOP"
 
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
