@@ -1,34 +1,26 @@
 package com.example.fmstreamer
 
 import android.util.Log
-import java.io.File
 import java.io.OutputStream
-import java.io.RandomAccessFile
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.net.URLDecoder
 import kotlin.concurrent.thread
 
-/** A point in a recording: where a station change took effect. */
-data class StreamMark(val id: Long, val file: File, val offset: Long)
-
 /**
  * Minimal HTTP server:
  *   GET  /          the listening page
- *   GET  /stream    live MP3, following the newest recording
+ *   GET  /stream    live AAC audio
  *   GET  /status    JSON state (station, song, station list)
- *   POST /tune?f=93.5, /next, /prev, /refresh-stations, /restart, /radio/on, /radio/off
+ *   POST /tune?f=93.5, /next, /prev, /restart, /radio/on, /radio/off
  */
 class HttpServer(
   private val port: Int,
-  private val recordings: Recordings,
   private val api: (method: String, path: String, query: Map<String, String>) -> String?,
-  private val marks: (Long) -> StreamMark? = { null },
+  private val live: Broadcaster,
   private val onListen: () -> Unit = {},
   private val onLeave: () -> Unit = {},
-  /** In direct FM mode: the live AAC audio; null in FM-app (recording) mode. */
-  private val live: () -> Broadcaster? = { null },
 ) {
   @Volatile private var server: ServerSocket? = null
 
@@ -65,11 +57,7 @@ class HttpServer(
       }
       val out = c.getOutputStream()
       when (path) {
-        "/stream" -> {
-          val b = live()
-          if (b != null) liveStream(out, b, query["mark"]?.toLongOrNull())
-          else stream(out, query["mark"]?.toLongOrNull()?.let(marks))
-        }
+        "/stream" -> stream(out, query["mark"]?.toLongOrNull())
         "/", "/index.html" -> respond(out, "text/html; charset=utf-8", PAGE)
         "/manifest.json" -> respond(out, "application/manifest+json", MANIFEST)
         "/icon.svg" -> respond(out, "image/svg+xml", ICON)
@@ -93,61 +81,19 @@ class HttpServer(
     out.flush()
   }
 
-  /** Sends the newest recording as it grows; switches when a new recording starts. */
-  private fun stream(out: OutputStream, mark: StreamMark? = null) {
-    out.write("HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nCache-Control: no-cache\r\n\r\n".toByteArray())
-    val buf = ByteArray(8192)
-    var current: File? = null
-    var raf: RandomAccessFile? = null
-    var lastScan = 0L
-    listeners.incrementAndGet()
-    onListen()
-    try {
-      while (true) {
-        val now = System.currentTimeMillis()
-        if (now - lastScan > 2000) {
-          lastScan = now
-          val latest = recordings.newest()
-          if (latest != null && latest != current) {
-            val first = current == null
-            raf?.close()
-            current = latest
-            raf = RandomAccessFile(latest, "r").also {
-              // first file: start ~10 s back (at 224 kbps) so the player's buffer fills at once and
-              // sound starts right away instead of waiting for real-time data; later files: from the start
-              // after a station change (mark): start exactly where the new station begins
-              if (first) it.seek(
-                if (mark != null && mark.file == latest) minOf(mark.offset, it.length())
-                else maxOf(0L, it.length() - START_BACK_BYTES)
-              )
-            }
-            Log.i(TAG, "streaming ${latest.name}")
-          }
-        }
-        if (live() != null) break // switched to direct mode: end, the page reconnects
-        val n = raf?.read(buf) ?: -1
-        if (n > 0) out.write(buf, 0, n) else Thread.sleep(200)
-      }
-    } finally {
-      listeners.decrementAndGet()
-      raf?.close()
-      onLeave()
-    }
-  }
-
   /**
-   * Direct mode: sends AAC frames as they're encoded. A new listener first gets a short burst of
-   * recent audio so playback starts at once; after a station change ([mark]) it starts exactly
-   * where the new station begins.
+   * Sends AAC frames as they're encoded. A new listener first gets a short burst of recent audio
+   * so playback starts at once; after a station change ([mark]) it starts exactly where the new
+   * station begins.
    */
-  private fun liveStream(out: OutputStream, b: Broadcaster, mark: Long?) {
+  private fun stream(out: OutputStream, mark: Long?) {
     out.write("HTTP/1.0 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-cache\r\n\r\n".toByteArray())
     listeners.incrementAndGet()
     onListen()
     try {
-      var n = mark?.takeIf { it <= b.next + Broadcaster.FRAMES_PER_SECOND } ?: (b.next - BURST_FRAMES)
-      while (live() === b) { // mode switched: end, the page reconnects to the new source
-        val (got, frame) = b.get(n, 5_000) ?: continue // radio off: wait for audio to come back
+      var n = mark?.takeIf { it <= live.next + Broadcaster.FRAMES_PER_SECOND } ?: (live.next - BURST_FRAMES)
+      while (true) {
+        val (got, frame) = live.get(n, 5_000) ?: continue // radio off: wait for audio to come back
         out.write(frame)
         n = got + 1
       }
@@ -161,7 +107,6 @@ class HttpServer(
     const val TAG = "FmHttp"
     /** Recent audio sent to a new listener so its player starts straight away (~2 s). */
     const val BURST_FRAMES = 2 * Broadcaster.FRAMES_PER_SECOND
-    const val START_BACK_BYTES = 280_000L // ~10 s of 224 kbps MP3
 
     val ICON = """
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#0f766e"/>

@@ -33,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,9 +89,6 @@ class MainActivity : ComponentActivity() {
     }
 
     val pm = getSystemService(PowerManager::class.java)
-    val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-    val audio = checkSelfPermission(audioPerm) == PackageManager.PERMISSION_GRANTED
-    val access = FmControlService.instance != null
     val battery = pm.isIgnoringBatteryOptimizations(packageName)
     val notif = Build.VERSION.SDK_INT < 33 ||
       checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -112,8 +112,8 @@ class MainActivity : ComponentActivity() {
         PortSetting(port)
       }
 
-      Section("Direct mode", badge = if (direct) "Active" else "Off", good = direct) {
-        Hint("Runs the radio itself through Shizuku: live sound, station changes in about 2 s, no FM app or recordings.")
+      Section("Shizuku", badge = if (direct) "Active" else "Needed", good = direct) {
+        Hint("Lets FM Streamer run the phone's radio itself. Without it there's no radio.")
         when (shizuku) {
           ShizukuState.ACTIVE -> Check("Shizuku running and allowed", true, action = "") {}
           ShizukuState.CONNECTING -> Check("Shizuku running, connecting…", false, "Retry") {
@@ -126,8 +126,7 @@ class MainActivity : ComponentActivity() {
             Check("Shizuku isn't running", false, "Open") {
               packageManager.getLaunchIntentForPackage(SHIZUKU_PKG)?.let(::startActivity)
             }
-            Hint("After every reboot: open Shizuku → Start (via Wireless debugging, on Wi-Fi). " +
-              "Until then the radio runs through the FM app.")
+            Hint("After every reboot: open Shizuku → Start (via Wireless debugging, on Wi-Fi).")
           }
           ShizukuState.NOT_INSTALLED -> Check("Install Shizuku", false, "Get it") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$SHIZUKU_PKG")))
@@ -146,24 +145,7 @@ class MainActivity : ComponentActivity() {
         Hint("Also: Developer options → Stay awake, and no PIN on this phone so it restarts after a power cut.")
       }
 
-      val fallbackOk = access && audio
-      var showFallback by remember { mutableStateOf(false) }
-      Section(
-        "FM app fallback",
-        badge = when { !direct && running -> "In use"; fallbackOk -> "Ready"; else -> "Needs setup" },
-        good = fallbackOk,
-        expanded = !direct || showFallback,
-        onToggle = if (direct) ({ showFallback = !showFallback }) else null,
-      ) {
-        Hint("Used only while Shizuku isn't running (e.g. right after a reboot): drives the FM app and streams its recording.")
-        Check("Accessibility service (presses the FM app's buttons)", access) {
-          startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        Check("Music and audio (reads the recordings)", audio) {
-          requestPermissions(arrayOf(audioPerm), 2)
-        }
-        Hint("If the accessibility switch is greyed out: App info → ⋮ → Allow restricted settings.")
-      }
+      StationsSection(running && direct)
 
       var showLog by remember { mutableStateOf(false) }
       Section("Log", expanded = showLog, onToggle = { showLog = !showLog }) {
@@ -175,13 +157,14 @@ class MainActivity : ComponentActivity() {
 
   @Composable
   private fun StatusCard(running: Boolean, earphones: Boolean, direct: Boolean, st: JSONObject?, changed: () -> Unit) {
-    val radioOn = st?.optBoolean("radioOn") == true || (!direct && st?.optBoolean("live") == true)
+    val radioOn = st?.optBoolean("radioOn") == true
     val station = st?.optString("station")?.takeIf { it.isNotEmpty() && it != "null" }
     val freq = st?.optString("frequency")?.takeIf { it.isNotEmpty() && it != "null" }
     val song = st?.optString("song")?.takeIf { it.isNotEmpty() && it != "null" }
     val listeners = st?.optInt("listeners") ?: 0
     val (headline, ok) = when {
       !running -> "Stopped" to false
+      !direct -> "Waiting for Shizuku" to false
       !earphones -> "Earphones unplugged" to false
       radioOn -> "On air" to true
       else -> "Radio off" to false
@@ -198,6 +181,7 @@ class MainActivity : ComponentActivity() {
         Text(headline, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         when {
           !running -> Text("The radio and the web page are off.")
+          !direct -> Text("Start Shizuku (below) so the radio can run.")
           !earphones -> Text("Plug the wired earphones back in: they're the FM antenna.", color = MaterialTheme.colorScheme.error)
           radioOn -> {
             Text(listOfNotNull(station, freq?.let { "$it FM" }).joinToString(" · ").ifEmpty { "…" },
@@ -207,7 +191,6 @@ class MainActivity : ComponentActivity() {
           else -> Text("Turns on when someone presses Play on the web page.")
         }
         if (running) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Pill(if (direct) "Direct mode" else "FM app mode")
           Pill(StreamService.listenersText(listeners))
         }
         if (running) {
@@ -260,6 +243,108 @@ class MainActivity : ComponentActivity() {
         }
         if (expanded) content()
       }
+    }
+  }
+
+  /** The stations on the web page: scan, add, rename, reorder, remove. */
+  @Composable
+  private fun StationsSection(radioReady: Boolean) {
+    val store = remember { Stations(applicationContext) }
+    var version by remember { mutableIntStateOf(0) }
+    val changed = { version++ }
+    val list = remember(version) { store.all() }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Section("Stations", badge = "${list.size}") {
+      if (list.isEmpty()) Hint("No stations yet. Scan, or add a frequency below.")
+      list.forEachIndexed { i, s ->
+        if (editing == s.f) {
+          var text by remember { mutableStateOf(s.label ?: s.rds.orEmpty()) }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+              value = text, onValueChange = { text = it.take(30) }, singleLine = true,
+              label = { Text("Name for ${s.f}") }, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { store.rename(s.f, text); editing = null; changed() }) { Text("Save") }
+          }
+          if (s.rds != null) Hint("Leave empty to use the name it broadcasts: ${s.rds}")
+        } else {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable { editing = s.f }) {
+              Text(s.name ?: "${s.f} FM", fontWeight = FontWeight.Medium)
+              Text(s.f + if (s.label != null && s.rds != null) " · broadcasts ${s.rds}" else "", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SmallButton("↑", enabled = i > 0) { store.move(s.f, -1); changed() }
+            SmallButton("↓", enabled = i < list.size - 1) { store.move(s.f, +1); changed() }
+            SmallButton("✎") { editing = s.f }
+            SmallButton("✕") { store.remove(s.f); changed() }
+          }
+        }
+      }
+      AddFrequency { f -> store.add(f); changed() }
+
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(
+          enabled = radioReady && !scanning,
+          onClick = {
+            scanning = true
+            scope.launch {
+              found = withContext(Dispatchers.IO) { StreamService.scan() }
+              scanning = false
+              changed() // scanning learns broadcast names
+            }
+          },
+        ) { Text(if (scanning) "Scanning…" else "Scan for stations") }
+        if (!radioReady) Hint("  Needs streaming on and Shizuku running")
+      }
+      found?.let { results ->
+        val fresh = results.filter { (f, _) -> list.none { it.f == f } }
+        when {
+          results.isEmpty() -> Hint("Nothing found. Check the earphones are plugged in (they're the antenna).")
+          fresh.isEmpty() -> Hint("Found ${results.size} stations, all already in the list.")
+          else -> {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Hint("Found ${fresh.size} new:")
+              TextButton(onClick = { fresh.forEach { store.add(it.first) }; changed() }) { Text("Add all") }
+            }
+            fresh.forEach { (f, ps) ->
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(listOf(f, ps).filter { it.isNotBlank() }.joinToString("  ·  "), Modifier.weight(1f))
+                TextButton(onClick = { store.add(f); changed() }) { Text("Add") }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Composable
+  private fun SmallButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+      modifier = Modifier.padding(0.dp)) { Text(label, fontSize = 18.sp) }
+  }
+
+  @Composable
+  private fun AddFrequency(add: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val f = Stations.normalize(text)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      OutlinedTextField(
+        value = text,
+        onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' }.take(5) },
+        label = { Text("Add frequency (MHz)") },
+        placeholder = { Text("e.g. 91.9") },
+        singleLine = true,
+        isError = text.isNotEmpty() && f == null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.weight(1f),
+      )
+      Button(onClick = { add(f!!); text = "" }, enabled = f != null, modifier = Modifier.padding(start = 8.dp)) { Text("Add") }
     }
   }
 

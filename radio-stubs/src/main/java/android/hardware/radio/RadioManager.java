@@ -16,5 +16,6 @@ public class RadioManager {
   public static class ProgramInfo {
     public ProgramSelector getSelector() { throw new RuntimeException("stub"); }
     public RadioMetadata getMetadata() { throw new RuntimeException("stub"); }
+    public int getSignalStrength() { throw new RuntimeException("stub"); }
   }
 }

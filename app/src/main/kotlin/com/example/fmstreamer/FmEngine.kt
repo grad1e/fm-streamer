@@ -13,7 +13,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.io.IOException
 import java.io.OutputStream
 import java.lang.reflect.Method
@@ -117,6 +120,34 @@ class FmEngine() : IFmEngine.Stub() {
     pcmOut = ParcelFileDescriptor.AutoCloseOutputStream(write)
     runCatching { old?.close() }
     return read
+  }
+
+  override fun scan(): String {
+    val t = synchronized(lock) { tuner } ?: return "[]"
+    val found = sortedMapOf<Int, JSONObject>()
+    try {
+      val list = t.getDynamicProgramList(null) ?: return "[]"
+      val done = CountDownLatch(1)
+      list.addOnCompleteListener { done.countDown() }
+      done.await(4, TimeUnit.SECONDS)
+      for (info in list.toList()) {
+        val k = runCatching { info.selector.primaryId.value.toInt() }.getOrNull() ?: continue
+        if (k !in 87_500..108_000) continue
+        found[k] = JSONObject()
+          .put("khz", k)
+          .put("ps", info.metadata?.getString(RadioMetadata.METADATA_KEY_RDS_PS)?.trim().orEmpty())
+          .put("signal", runCatching { info.signalStrength }.getOrDefault(0))
+      }
+      list.close()
+    } catch (e: Throwable) {
+      Log.e(TAG, "scan failed", e)
+    }
+    Log.i(TAG, "scan found ${found.size} stations")
+    // the HAL mutes the chip for its sweep and leaves it muted; a fresh session brings the sound back
+    // (the audio pipe to the app stays open, so listeners only hear a short gap)
+    val back = khz
+    synchronized(lock) { if (tuner === t) { stop(); start(back) } }
+    return JSONArray(found.values).toString()
   }
 
   override fun forceStop(pkg: String) {
