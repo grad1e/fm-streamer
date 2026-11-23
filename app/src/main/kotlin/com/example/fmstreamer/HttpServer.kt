@@ -15,7 +15,7 @@ import kotlin.concurrent.thread
  *   GET  /          the listening page
  *   GET  /stream    live MP3, following the newest recording
  *   GET  /status    JSON state (station, song, station list)
- *   POST /tune?f=93.5, /next, /prev, /refresh-stations, /restart
+ *   POST /tune?f=93.5, /next, /prev, /refresh-stations, /restart, /radio/on, /radio/off
  */
 class HttpServer(
   private val port: Int,
@@ -23,6 +23,9 @@ class HttpServer(
   private val api: (method: String, path: String, query: Map<String, String>) -> String?,
 ) {
   @Volatile private var server: ServerSocket? = null
+
+  /** Number of browsers/players currently connected to /stream. */
+  val listeners = java.util.concurrent.atomic.AtomicInteger()
 
   fun start() {
     val s = ServerSocket(port)
@@ -85,6 +88,7 @@ class HttpServer(
     var current: File? = null
     var raf: RandomAccessFile? = null
     var lastScan = 0L
+    listeners.incrementAndGet()
     try {
       while (true) {
         val now = System.currentTimeMillis()
@@ -96,8 +100,9 @@ class HttpServer(
             raf?.close()
             current = latest
             raf = RandomAccessFile(latest, "r").also {
-              // first file: join near the live edge (~1s at 224 kbps); later files: from the start
-              if (first) it.seek(maxOf(0L, it.length() - 32_000))
+              // first file: start ~10 s back (at 224 kbps) so the player's buffer fills at once and
+              // sound starts right away instead of waiting for real-time data; later files: from the start
+              if (first) it.seek(maxOf(0L, it.length() - START_BACK_BYTES))
             }
             Log.i(TAG, "streaming ${latest.name}")
           }
@@ -106,12 +111,14 @@ class HttpServer(
         if (n > 0) out.write(buf, 0, n) else Thread.sleep(200)
       }
     } finally {
+      listeners.decrementAndGet()
       raf?.close()
     }
   }
 
   companion object {
     const val TAG = "FmHttp"
+    const val START_BACK_BYTES = 280_000L // ~10 s of 224 kbps MP3
 
     val ICON = """
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#0f766e"/>
@@ -221,7 +228,29 @@ function setPlaying(on) {
   if (on) { connect(); hint('Connecting…', false, true); }
   else { audio.pause(); audio.removeAttribute('src'); audio.load(); hint('Tap the big button to listen'); }
 }
-${'$'}('play').onclick = () => setPlaying(!want);
+${'$'}('play').onclick = async () => {
+  const btn = ${'$'}('play');
+  if (want) {
+    // Stop: stop here, and switch the radio off too unless someone else is listening
+    setPlaying(false);
+    btn.disabled = true;
+    hint('Turning the radio off…', false, true);
+    const r = await postJson('/radio/off');
+    btn.disabled = false;
+    await refresh();
+    if (r && r.others) hint('Stopped here. Someone else is still listening, so the radio stays on.');
+    else if (r && r.ok) hint('The radio is off. Tap the big button to turn it on.');
+    else hint('Stopped here.');
+  } else {
+    if (status && status.radioWanted === false) {
+      btn.disabled = true;
+      hint('Turning the radio on…', false, true);
+      await postJson('/radio/on');
+      btn.disabled = false;
+    }
+    setPlaying(true);
+  }
+};
 audio.addEventListener('playing', () => { if (want && !changing) hint('Playing'); });
 audio.addEventListener('error', () => { if (want) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
 audio.addEventListener('ended', () => { if (want) setTimeout(connect, 1000); });
@@ -232,9 +261,10 @@ setInterval(() => {
   if (Date.now() - stuckSince > 12000) { hint('Reconnecting…', false, true); connect(); }
 }, 2000);
 
-async function post(path) {
-  try { const r = await fetch(path, { method: 'POST' }); return (await r.json()).ok; } catch (e) { return false; }
+async function postJson(path) {
+  try { const r = await fetch(path, { method: 'POST' }); return await r.json(); } catch (e) { return null; }
 }
+async function post(path) { const j = await postJson(path); return !!(j && j.ok); }
 async function change(path, label) {
   if (changing) return;
   changing = label;
@@ -287,6 +317,7 @@ async function refresh() {
     status = await (await fetch('/status', { cache: 'no-store' })).json();
     render();
     if (!changing && !status.ok) hint('The radio phone needs attention.', true);
+    else if (!changing && !want && status.radioWanted === false) hint('The radio is off. Tap the big button to turn it on.');
   } catch (e) {
     if (!changing) hint('Cannot reach the radio. Check your internet.', true);
   }

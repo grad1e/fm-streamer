@@ -30,6 +30,7 @@ class StreamService : Service() {
   @Volatile private var growing = false
   @Volatile private var busy: String? = null // what the FM app is being made to do right now
   @Volatile private var nextStationRefresh = 0L
+  @Volatile private var lastRestartAt = 0L
   private var warnedNoAccess = false
   private val fmLock = Any()
 
@@ -89,6 +90,8 @@ class StreamService : Service() {
       growing = size > last
       rememberState()
       when {
+        !radioWanted(this) -> Unit // switched off from the web page: leave it off
+        System.currentTimeMillis() - lastRestartAt < CHECK_MS -> Unit // just (re)started: give it a cycle
         !growing -> {
           log("recording not growing (${f?.name}), recovering")
           restartRecording()
@@ -152,6 +155,7 @@ class StreamService : Service() {
       if (now != null && now != before) {
         recordings.markOwn(now)
         growing = true
+        lastRestartAt = System.currentTimeMillis()
         log("recording started: ${now.name}")
         return true
       }
@@ -215,8 +219,35 @@ class StreamService : Service() {
     }
   }
 
+  /** Radio off from the web page: stop recording, press the FM app's power button. */
+  private fun radioOff(): Boolean = synchronized(fmLock) {
+    val fm = FmControlService.instance ?: return false
+    setRadioWanted(this, false)
+    busy = "turning the radio off"
+    try {
+      wakeScreen()
+      if (!fm.bringToFront()) return false
+      if (fm.state().recording) { fm.click("button_record"); Thread.sleep(2_000) }
+      if (fm.state().playing) { fm.click("play_button"); Thread.sleep(1_500) }
+      growing = false
+      log("radio turned off from the web page")
+      return !fm.state().playing
+    } finally {
+      busy = null
+    }
+  }
+
+  /** Radio on: power on (if needed) and start recording so the stream has sound. */
+  private fun radioOn(): Boolean {
+    setRadioWanted(this, true)
+    log("radio turned on from the web page")
+    return restartRecording()
+  }
+
   private fun tune(freq: String): Boolean {
     val fm = FmControlService.instance ?: return false
+    val wasOff = !radioWanted(this)
+    if (wasOff) setRadioWanted(this, true) // picking a station means "I want to listen"
     val ok = synchronized(fmLock) {
       busy = "changing to $freq"
       try {
@@ -229,7 +260,7 @@ class StreamService : Service() {
     log(if (ok) "tuned to $freq" else "could not tune to $freq")
     rememberState()
     // the FM app keeps recording across station changes; restart it if it didn't
-    if (ok && !fm.state().recording) restartRecording()
+    if ((ok || wasOff) && !fm.state().recording) restartRecording()
     return ok
   }
 
@@ -251,6 +282,15 @@ class StreamService : Service() {
     path == "/prev" -> ok(step(-1))
     path == "/refresh-stations" -> ok(refreshStations())
     path == "/restart" -> ok(restartRecording())
+    path == "/radio/on" -> ok(radioOn())
+    path == "/radio/off" -> {
+      // the caller has just disconnected its player; give the server a moment to notice
+      val l = server?.listeners
+      val end = System.currentTimeMillis() + 3_000
+      while ((l?.get() ?: 0) > 0 && System.currentTimeMillis() < end) Thread.sleep(200)
+      val others = l?.get() ?: 0
+      if (others > 0) """{"ok":false,"others":$others}""" else ok(radioOff())
+    }
     else -> null
   }
 
@@ -265,6 +305,8 @@ class StreamService : Service() {
       put("busy", busy ?: JSONObject.NULL)
       put("live", growing)
       put("radioOn", st?.playing ?: JSONObject.NULL)
+      put("radioWanted", radioWanted(this@StreamService))
+      put("listeners", server?.listeners?.get() ?: 0)
       put("frequency", current ?: JSONObject.NULL)
       put("station", current?.let { names.optString(it).ifEmpty { null } } ?: JSONObject.NULL)
       put("song", st?.radioText?.takeIf { st.frequency == current } ?: JSONObject.NULL)
@@ -341,8 +383,12 @@ class StreamService : Service() {
     /** Whether streaming should be on; Stop turns it off so a reboot doesn't restart it. */
     fun isEnabled(c: Context) = prefs(c).getBoolean("enabled", true)
 
+    /** False after the web page's Stop turned the radio off; the watchdog then leaves it off. */
+    fun radioWanted(c: Context) = prefs(c).getBoolean("radioWanted", true)
+    fun setRadioWanted(c: Context, on: Boolean) = prefs(c).edit().putBoolean("radioWanted", on).apply()
+
     fun start(c: Context) {
-      prefs(c).edit().putBoolean("enabled", true).apply()
+      prefs(c).edit().putBoolean("enabled", true).putBoolean("radioWanted", true).apply()
       c.startForegroundService(Intent(c, StreamService::class.java))
     }
 
