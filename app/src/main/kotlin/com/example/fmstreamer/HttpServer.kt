@@ -207,7 +207,7 @@ const PLAY = '<path fill="currentColor" d="M8 5v14l11-7z"/>';
 const STOP = '<path fill="currentColor" d="M6 6h12v12H6z"/>';
 const audio = new Audio();
 audio.preload = 'none';
-let want = false, status = null, changing = null, lastTime = 0, stuckSince = 0;
+let want = false, status = null, changing = null, lastTime = 0, stuckSince = 0, antennaWarned = false;
 
 function hint(text, bad, spin) {
   const h = ${'$'}('hint');
@@ -251,7 +251,7 @@ ${'$'}('play').onclick = async () => {
     setPlaying(true);
   }
 };
-audio.addEventListener('playing', () => { if (want && !changing) hint('Playing'); });
+audio.addEventListener('playing', () => { if (want && !changing && !antennaWarned) hint('Playing'); });
 audio.addEventListener('error', () => { if (want) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
 audio.addEventListener('ended', () => { if (want) setTimeout(connect, 1000); });
 // if the sound freezes for 12 seconds, reconnect
@@ -317,6 +317,15 @@ async function refresh() {
     status = await (await fetch('/status', { cache: 'no-store' })).json();
     render();
     if (!changing && !status.ok) hint('The radio phone needs attention.', true);
+    else if (!changing && status.antenna === false) {
+      antennaWarned = true;
+      hint('The radio phone\'s earphones (its antenna) are unplugged. Please plug them back in.', true);
+    } else if (antennaWarned && !changing) {
+      // earphones are back: the phone restarts the radio; reconnect to pick up the sound
+      antennaWarned = false;
+      if (want) { hint('Reconnecting…', false, true); setTimeout(connect, 6000); }
+      else hint('Tap the big button to listen');
+    }
     else if (!changing && !want && status.radioWanted === false) hint('The radio is off. Tap the big button to turn it on.');
   } catch (e) {
     if (!changing) hint('Cannot reach the radio. Check your internet.', true);

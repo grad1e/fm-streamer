@@ -8,6 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -45,6 +48,9 @@ class StreamService : Service() {
     server = HttpServer(port(this), recordings, ::handleApi).also {
       runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
     }
+    antenna = earphonesConnected(this)
+    getSystemService(AudioManager::class.java).registerAudioDeviceCallback(deviceCallback, null)
+    if (!antenna) { log("earphones (antenna) unplugged"); updateNotification() }
     thread(name = "watchdog", isDaemon = true) { watchdog() }
     FmControlService.onStationListClosed = {
       // someone may have edited the FM app's station list: re-read it
@@ -71,9 +77,37 @@ class StreamService : Service() {
     running = false
     isRunning = false
     FmControlService.onStationListClosed = null
+    getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
     server?.stop()
     log("service stopped")
     super.onDestroy()
+  }
+
+  // ---- earphones (the FM antenna) ---------------------------------------------
+
+  /** Wired earphones in the 3.5 mm jack: the FM app won't play without them (they're the antenna). */
+  @Volatile private var antenna = true
+
+  private val deviceCallback = object : AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = onDevicesChanged()
+    override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = onDevicesChanged()
+  }
+
+  private fun onDevicesChanged() {
+    val now = earphonesConnected(this)
+    if (now == antenna) return
+    antenna = now
+    updateNotification()
+    if (!now) {
+      log("earphones (antenna) unplugged: radio can't play until they're back")
+      growing = false
+      return
+    }
+    log("earphones plugged back in")
+    if (running && radioWanted(this)) thread(isDaemon = true) {
+      Thread.sleep(2_000) // let the FM app notice the antenna
+      restartRecording()
+    }
   }
 
   // ---- watchdog -------------------------------------------------------------
@@ -91,6 +125,7 @@ class StreamService : Service() {
       rememberState()
       when {
         !radioWanted(this) -> Unit // switched off from the web page: leave it off
+        !antenna -> Unit // earphones unplugged: retrying can't work; replugging restarts it
         System.currentTimeMillis() - lastRestartAt < CHECK_MS -> Unit // just (re)started: give it a cycle
         !growing -> {
           log("recording not growing (${f?.name}), recovering")
@@ -135,6 +170,7 @@ class StreamService : Service() {
 
   private fun restartRecording(): Boolean = synchronized(fmLock) {
     val fm = FmControlService.instance ?: run { log("accessibility service off, can't control FM app"); return false }
+    if (!antenna) return false // the FM app won't play without its earphone antenna
     busy = "starting recording"
     try {
       wakeScreen()
@@ -306,6 +342,7 @@ class StreamService : Service() {
       put("live", growing)
       put("radioOn", st?.playing ?: JSONObject.NULL)
       put("radioWanted", radioWanted(this@StreamService))
+      put("antenna", antenna)
       put("listeners", server?.listeners?.get() ?: 0)
       put("frequency", current ?: JSONObject.NULL)
       put("station", current?.let { names.optString(it).ifEmpty { null } } ?: JSONObject.NULL)
@@ -323,13 +360,23 @@ class StreamService : Service() {
   private fun startInForeground() {
     val nm = getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_LOW))
+    ServiceCompat.startForeground(this, 1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+  }
+
+  private fun updateNotification() =
+    getSystemService(NotificationManager::class.java).notify(1, buildNotification())
+
+  private fun buildNotification(): Notification {
     val open = PendingIntent.getActivity(
       this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
     )
-    val n = Notification.Builder(this, CHANNEL)
+    return Notification.Builder(this, CHANNEL)
       .setSmallIcon(android.R.drawable.ic_media_play)
-      .setContentTitle("FM Streamer running")
-      .setContentText(addresses().joinToString("  ") { "http://$it:${port(this)}" })
+      .setContentTitle(if (antenna) "FM Streamer running" else "Earphones unplugged: plug them back in")
+      .setContentText(
+        if (antenna) addresses().joinToString("  ") { "http://$it:${port(this)}" }
+        else "The FM radio needs wired earphones as its antenna."
+      )
       .setContentIntent(open)
       .addAction(
         Notification.Action.Builder(
@@ -341,7 +388,6 @@ class StreamService : Service() {
       )
       .setOngoing(true)
       .build()
-    ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
   }
 
   private fun log(msg: String) {
@@ -374,6 +420,12 @@ class StreamService : Service() {
     }
 
     fun logFile(c: Context) = File(c.filesDir, "watchdog.log")
+
+    /** True when wired (3.5 mm) earphones are plugged in; the FM app uses them as its antenna. */
+    fun earphonesConnected(c: Context): Boolean =
+      c.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+      }
 
     /** True while the service is running (for the app screen). */
     @Volatile

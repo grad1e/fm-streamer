@@ -78,9 +78,14 @@ class MainActivity : ComponentActivity() {
     ) {
       Text("FM Streamer", style = MaterialTheme.typography.headlineMedium)
       val running = StreamService.isRunning
+      val earphones = StreamService.earphonesConnected(this@MainActivity)
       Text(
-        if (running) "● Streaming" else "○ Stopped: radio, recording and web page are off",
-        color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        when {
+          !running -> "○ Stopped: radio, recording and web page are off"
+          !earphones -> "⚠ Earphones unplugged: plug them back in (they're the FM antenna)"
+          else -> "● Streaming"
+        },
+        color = if (running && earphones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
       )
       if (running) {
         Button(
