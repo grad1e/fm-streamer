@@ -25,6 +25,7 @@ class HttpServer(
   private val recordings: Recordings,
   private val api: (method: String, path: String, query: Map<String, String>) -> String?,
   private val marks: (Long) -> StreamMark? = { null },
+  private val onListen: () -> Unit = {},
 ) {
   @Volatile private var server: ServerSocket? = null
 
@@ -93,6 +94,7 @@ class HttpServer(
     var raf: RandomAccessFile? = null
     var lastScan = 0L
     listeners.incrementAndGet()
+    onListen()
     try {
       while (true) {
         val now = System.currentTimeMillis()

@@ -34,6 +34,7 @@ class StreamService : Service() {
   @Volatile private var busy: String? = null // what the FM app is being made to do right now
   @Volatile private var nextStationRefresh = 0L
   @Volatile private var lastRestartAt = 0L
+  @Volatile private var lastListenerAt = System.currentTimeMillis()
   @Volatile private var lastMark: StreamMark? = null
   private var warnedNoAccess = false
   private val fmLock = Any()
@@ -46,7 +47,7 @@ class StreamService : Service() {
     startInForeground()
     running = true
     isRunning = true
-    server = HttpServer(port(this), recordings, ::handleApi, ::markFor).also {
+    server = HttpServer(port(this), recordings, ::handleApi, ::markFor, ::onListen).also {
       runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
     }
     antenna = earphonesConnected(this)
@@ -124,9 +125,14 @@ class StreamService : Service() {
       val size = f?.length() ?: -1L
       growing = size > last
       rememberState()
+      if ((server?.listeners?.get() ?: 0) > 0) lastListenerAt = System.currentTimeMillis()
       when {
-        !radioWanted(this) -> Unit // switched off from the web page: leave it off
+        !radioWanted(this) -> lastListenerAt = System.currentTimeMillis() // off: idle clock starts when it's back on
         !antenna -> Unit // earphones unplugged: retrying can't work; replugging restarts it
+        System.currentTimeMillis() - lastListenerAt > IDLE_MS -> {
+          log("nobody listening for ${IDLE_MS / 60_000} min")
+          radioOff("nobody was listening")
+        }
         System.currentTimeMillis() - lastRestartAt < CHECK_MS -> Unit // just (re)started: give it a cycle
         !growing -> {
           log("recording not growing (${f?.name}), recovering")
@@ -257,7 +263,7 @@ class StreamService : Service() {
   }
 
   /** Radio off from the web page: stop recording, press the FM app's power button. */
-  private fun radioOff(): Boolean = synchronized(fmLock) {
+  private fun radioOff(reason: String = "from the web page"): Boolean = synchronized(fmLock) {
     val fm = FmControlService.instance ?: return false
     setRadioWanted(this, false)
     busy = "turning the radio off"
@@ -267,11 +273,20 @@ class StreamService : Service() {
       if (fm.state().recording) { fm.click("button_record"); Thread.sleep(2_000) }
       if (fm.state().playing) { fm.click("play_button"); Thread.sleep(1_500) }
       growing = false
-      log("radio turned off from the web page")
+      log("radio turned off ($reason)")
       return !fm.state().playing
     } finally {
       busy = null
     }
+  }
+
+  /** Someone connected to the stream: if the radio was switched off, turn it back on. */
+  private fun onListen() {
+    lastListenerAt = System.currentTimeMillis()
+    if (radioWanted(this)) return
+    setRadioWanted(this, true) // right away, so a second listener doesn't start it twice
+    log("radio turned on (a listener connected)")
+    thread(name = "radio-on") { restartRecording() }
   }
 
   /** Radio on: power on (if needed) and start recording so the stream has sound. */
@@ -426,6 +441,8 @@ class StreamService : Service() {
     const val KEEP = 2
     const val STATIONS_MS = 30 * 60_000L
     const val MARK_DELAY_MS = 1_000L
+    /** Turn the radio off after this long with nobody connected; it comes back on when someone connects. */
+    const val IDLE_MS = 15 * 60_000L
     const val ACTION_STOP = "me.daryl.fmstreamer.STOP"
 
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
