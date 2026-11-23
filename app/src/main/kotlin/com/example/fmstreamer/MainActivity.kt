@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
         when {
           !running -> "○ Stopped: radio, recording and web page are off"
           !earphones -> "⚠ Earphones unplugged: plug them back in (they're the FM antenna)"
-          else -> "● Streaming"
+          else -> "● Streaming · ${StreamService.listenersText(StreamService.listenerCount)}"
         },
         color = if (running && earphones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
       )

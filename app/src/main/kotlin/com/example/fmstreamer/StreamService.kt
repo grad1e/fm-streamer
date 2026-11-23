@@ -47,7 +47,7 @@ class StreamService : Service() {
     startInForeground()
     running = true
     isRunning = true
-    server = HttpServer(port(this), recordings, ::handleApi, ::markFor, ::onListen).also {
+    server = HttpServer(port(this), recordings, ::handleApi, ::markFor, ::onListen, ::onLeave).also {
       runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
     }
     antenna = earphonesConnected(this)
@@ -78,6 +78,7 @@ class StreamService : Service() {
   override fun onDestroy() {
     running = false
     isRunning = false
+    listenerCount = 0
     FmControlService.onStationListClosed = null
     getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
     server?.stop()
@@ -283,10 +284,22 @@ class StreamService : Service() {
   /** Someone connected to the stream: if the radio was switched off, turn it back on. */
   private fun onListen() {
     lastListenerAt = System.currentTimeMillis()
+    listenersChanged()
     if (radioWanted(this)) return
     setRadioWanted(this, true) // right away, so a second listener doesn't start it twice
     log("radio turned on (a listener connected)")
     thread(name = "radio-on") { restartRecording() }
+  }
+
+  private fun onLeave() {
+    lastListenerAt = System.currentTimeMillis()
+    listenersChanged()
+  }
+
+  private fun listenersChanged() {
+    if (!running) return // a player disconnecting after Stop mustn't bring the notification back
+    listenerCount = server?.listeners?.get() ?: 0
+    updateNotification()
   }
 
   /** Radio on: power on (if needed) and start recording so the stream has sound. */
@@ -405,7 +418,7 @@ class StreamService : Service() {
     )
     return Notification.Builder(this, CHANNEL)
       .setSmallIcon(android.R.drawable.ic_media_play)
-      .setContentTitle(if (antenna) "FM Streamer running" else "Earphones unplugged: plug them back in")
+      .setContentTitle(if (antenna) "FM Streamer · ${listenersText(listenerCount)}" else "Earphones unplugged: plug them back in")
       .setContentText(
         if (antenna) addresses().joinToString("  ") { "http://$it:${port(this)}" }
         else "The FM radio needs wired earphones as its antenna."
@@ -462,6 +475,17 @@ class StreamService : Service() {
       c.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
         it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
       }
+
+    /** Players connected to /stream right now (for the app screen and notification). */
+    @Volatile
+    var listenerCount = 0
+      private set
+
+    fun listenersText(n: Int) = when (n) {
+      0 -> "nobody listening"
+      1 -> "1 listening"
+      else -> "$n listening"
+    }
 
     /** True while the service is running (for the app screen). */
     @Volatile

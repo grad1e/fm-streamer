@@ -26,6 +26,7 @@ class HttpServer(
   private val api: (method: String, path: String, query: Map<String, String>) -> String?,
   private val marks: (Long) -> StreamMark? = { null },
   private val onListen: () -> Unit = {},
+  private val onLeave: () -> Unit = {},
 ) {
   @Volatile private var server: ServerSocket? = null
 
@@ -123,6 +124,7 @@ class HttpServer(
     } finally {
       listeners.decrementAndGet()
       raf?.close()
+      onLeave()
     }
   }
 
