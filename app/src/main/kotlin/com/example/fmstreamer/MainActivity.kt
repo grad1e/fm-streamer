@@ -105,15 +105,13 @@ class MainActivity : ComponentActivity() {
 
       StatusCard(running, earphones, direct, status) { tick++ }
 
-      Section("Share with family") {
-        Hint("Open in a browser or VLC. Over Tailscale/Funnel, use that address instead.")
+      Section("Web address") {
         val port = StreamService.port(this@MainActivity)
         StreamService.addresses().forEach { Text("http://$it:$port/", fontFamily = FontFamily.Monospace) }
         PortSetting(port)
       }
 
       Section("Shizuku", badge = if (direct) "Active" else "Needed", good = direct) {
-        Hint("Lets FM Streamer run the phone's radio itself. Without it there's no radio.")
         when (shizuku) {
           ShizukuState.ACTIVE -> Check("Shizuku running and allowed", true, action = "") {}
           ShizukuState.CONNECTING -> Check("Shizuku running, connecting…", false, "Retry") {
@@ -126,7 +124,7 @@ class MainActivity : ComponentActivity() {
             Check("Shizuku isn't running", false, "Open") {
               packageManager.getLaunchIntentForPackage(SHIZUKU_PKG)?.let(::startActivity)
             }
-            Hint("After every reboot: open Shizuku → Start (via Wireless debugging, on Wi-Fi).")
+            Hint("Open Shizuku → Start (Wireless debugging)")
           }
           ShizukuState.NOT_INSTALLED -> Check("Install Shizuku", false, "Get it") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$SHIZUKU_PKG")))
@@ -142,7 +140,6 @@ class MainActivity : ComponentActivity() {
         Check("Notifications (status and Stop button)", notif) {
           if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        Hint("Also: Developer options → Stay awake, and no PIN on this phone so it restarts after a power cut.")
       }
 
       StationsSection(running && direct)
@@ -258,8 +255,9 @@ class MainActivity : ComponentActivity() {
     var found by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     val scope = rememberCoroutineScope()
 
-    Section("Stations", badge = "${list.size}") {
-      if (list.isEmpty()) Hint("No stations yet. Scan, or add a frequency below.")
+    var open by remember { mutableStateOf(false) }
+    Section("Stations", badge = "${list.size}", expanded = open, onToggle = { open = !open }) {
+      if (list.isEmpty()) Hint("No stations yet")
       list.forEachIndexed { i, s ->
         if (editing == s.f) {
           var text by remember { mutableStateOf(s.label ?: s.rds.orEmpty()) }
@@ -270,7 +268,7 @@ class MainActivity : ComponentActivity() {
             )
             TextButton(onClick = { store.rename(s.f, text); editing = null; changed() }) { Text("Save") }
           }
-          if (s.rds != null) Hint("Leave empty to use the name it broadcasts: ${s.rds}")
+          if (s.rds != null) Hint("Empty = ${s.rds}")
         } else {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable { editing = s.f }) {
@@ -299,13 +297,13 @@ class MainActivity : ComponentActivity() {
             }
           },
         ) { Text(if (scanning) "Scanning…" else "Scan for stations") }
-        if (!radioReady) Hint("  Needs streaming on and Shizuku running")
+        if (!radioReady) Hint("  Needs the radio running")
       }
       found?.let { results ->
         val fresh = results.filter { (f, _) -> list.none { it.f == f } }
         when {
-          results.isEmpty() -> Hint("Nothing found. Check the earphones are plugged in (they're the antenna).")
-          fresh.isEmpty() -> Hint("Found ${results.size} stations, all already in the list.")
+          results.isEmpty() -> Hint("Nothing found")
+          fresh.isEmpty() -> Hint("Nothing new (${results.size} found)")
           else -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Hint("Found ${fresh.size} new:")
