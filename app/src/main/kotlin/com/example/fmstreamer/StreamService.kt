@@ -12,7 +12,9 @@ import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.wifi.WifiManager
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import org.json.JSONArray
@@ -40,6 +42,23 @@ class StreamService : Service() {
   private var silentChecks = 0
 
   private val engine: IFmEngine? get() = DirectRadio.engine
+
+  // held only while the radio is on, so the screen can be off without the CPU or Wi-Fi sleeping
+  private val cpuLock by lazy {
+    getSystemService(PowerManager::class.java)
+      .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fmstreamer:radio").apply { setReferenceCounted(false) }
+  }
+  @Suppress("DEPRECATION")
+  private val wifiLock by lazy {
+    getSystemService(WifiManager::class.java)
+      .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "fmstreamer:radio").apply { setReferenceCounted(false) }
+  }
+
+  private fun holdLocks(on: Boolean) {
+    runCatching {
+      if (on) { cpuLock.acquire(); wifiLock.acquire() } else { cpuLock.release(); wifiLock.release() }
+    }.onFailure { Log.w(TAG, "locks", it) }
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -84,6 +103,7 @@ class StreamService : Service() {
     Shizuku.removeRequestPermissionResultListener(shizukuAllowed)
     DirectRadio.onEngine = null
     encoder?.stop()
+    holdLocks(false)
     engine?.let { e -> thread(isDaemon = true) { runCatching { e.stop() } } }
     DirectRadio.unbind(this)
     getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
@@ -122,6 +142,7 @@ class StreamService : Service() {
       encoder?.stop()
       encoder = null
       live.clear()
+      holdLocks(false)
     }
     updateNotification()
   }
@@ -154,6 +175,7 @@ class StreamService : Service() {
     return try {
       if (!e.start(khz)) { log("engine could not start the radio"); return false }
       if (encoder == null) encoder = AacEncoder(live, BITRATE).also { it.start(e.audio()) }
+      holdLocks(true)
       lastStartAt = System.currentTimeMillis()
       log("radio on at ${Stations.fromKhz(khz)}")
       true
@@ -168,6 +190,7 @@ class StreamService : Service() {
     encoder = null
     runCatching { engine?.stop() }
     live.clear()
+    holdLocks(false)
   }
 
   private fun isOn(): Boolean =
