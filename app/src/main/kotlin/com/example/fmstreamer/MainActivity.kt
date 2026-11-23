@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -76,6 +77,22 @@ class MainActivity : ComponentActivity() {
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Text("FM Streamer", style = MaterialTheme.typography.headlineMedium)
+      val running = StreamService.isRunning
+      Text(
+        if (running) "● Streaming" else "○ Stopped: radio, recording and web page are off",
+        color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+      )
+      if (running) {
+        Button(
+          onClick = { StreamService.stopAll(this@MainActivity); tick++ },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.fillMaxWidth(),
+        ) { Text("Stop streaming") }
+      } else {
+        Button(onClick = { StreamService.start(this@MainActivity); tick++ }, Modifier.fillMaxWidth()) {
+          Text("Start streaming")
+        }
+      }
       Text("Streams the FM Radio app's live recording. Open one of these in VLC or a browser:")
       val port = StreamService.port(this@MainActivity)
       StreamService.addresses().forEach { Text("http://$it:$port/", fontFamily = FontFamily.Monospace) }
@@ -102,10 +119,6 @@ class MainActivity : ComponentActivity() {
           "Also turn on Developer options → Stay awake, and keep wired earphones plugged in (antenna).",
         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-
-      Button(onClick = { StreamService.start(this@MainActivity) }, Modifier.fillMaxWidth()) {
-        Text("Start / restart streaming")
-      }
 
       Text("Log", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
       log.forEach { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }

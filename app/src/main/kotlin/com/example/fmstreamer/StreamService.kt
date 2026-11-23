@@ -40,6 +40,7 @@ class StreamService : Service() {
     recordings = Recordings(this)
     startInForeground()
     running = true
+    isRunning = true
     server = HttpServer(port(this), recordings, ::handleApi).also {
       runCatching { it.start() }.onFailure { e -> Log.e(TAG, "server failed", e); log("server failed: ${e.message}") }
     }
@@ -56,10 +57,18 @@ class StreamService : Service() {
     log("service started")
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == ACTION_STOP) {
+      log("stopped from notification")
+      stopAll(this)
+      return START_NOT_STICKY
+    }
+    return START_STICKY
+  }
 
   override fun onDestroy() {
     running = false
+    isRunning = false
     FmControlService.onStationListClosed = null
     server?.stop()
     log("service stopped")
@@ -74,6 +83,7 @@ class StreamService : Service() {
     var nextCleanup = 0L
     while (running) {
       Thread.sleep(CHECK_MS)
+      if (!running) break
       val f = recordings.newest()
       val size = f?.length() ?: -1L
       growing = size > last
@@ -279,6 +289,14 @@ class StreamService : Service() {
       .setContentTitle("FM Streamer running")
       .setContentText(addresses().joinToString("  ") { "http://$it:${port(this)}" })
       .setContentIntent(open)
+      .addAction(
+        Notification.Action.Builder(
+          null, "Stop streaming",
+          PendingIntent.getService(
+            this, 1, Intent(this, StreamService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
+          ),
+        ).build()
+      )
       .setOngoing(true)
       .build()
     ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -301,6 +319,7 @@ class StreamService : Service() {
     const val ROTATE_MS = 60 * 60_000L
     const val KEEP = 2
     const val STATIONS_MS = 30 * 60_000L
+    const val ACTION_STOP = "me.daryl.fmstreamer.STOP"
 
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
     fun port(c: Context): Int = prefs(c).getInt("port", DEFAULT_PORT)
@@ -314,7 +333,31 @@ class StreamService : Service() {
 
     fun logFile(c: Context) = File(c.filesDir, "watchdog.log")
 
-    fun start(c: Context) = c.startForegroundService(Intent(c, StreamService::class.java))
+    /** True while the service is running (for the app screen). */
+    @Volatile
+    var isRunning = false
+      private set
+
+    /** Whether streaming should be on; Stop turns it off so a reboot doesn't restart it. */
+    fun isEnabled(c: Context) = prefs(c).getBoolean("enabled", true)
+
+    fun start(c: Context) {
+      prefs(c).edit().putBoolean("enabled", true).apply()
+      c.startForegroundService(Intent(c, StreamService::class.java))
+    }
+
+    /** Stops everything: the stream server, the watchdog, and the FM app's recording and radio. */
+    fun stopAll(c: Context) {
+      prefs(c).edit().putBoolean("enabled", false).apply()
+      c.stopService(Intent(c, StreamService::class.java))
+      logFile(c).appendText("${java.time.LocalDateTime.now().withNano(0)} stopped: radio and recording off\n")
+      val fm = FmControlService.instance ?: return
+      thread(isDaemon = true) {
+        if (!fm.bringToFront()) return@thread
+        if (fm.state().recording) { fm.click("button_record"); Thread.sleep(2_000) }
+        if (fm.state().playing) fm.click("play_button")
+      }
+    }
 
     /** IPv4 addresses (Wi-Fi, Tailscale) to show the user. */
     fun addresses(): List<String> = runCatching {
