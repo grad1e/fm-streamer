@@ -67,6 +67,7 @@ class StreamService : Service() {
     startInForeground()
     running = true
     isRunning = true
+    current = this
     server = HttpServer(
       port(this), recordings, ::handleApi, ::markFor, ::onListen, ::onLeave, live = { if (direct) live else null },
     ).also {
@@ -112,6 +113,7 @@ class StreamService : Service() {
   override fun onDestroy() {
     running = false
     isRunning = false
+    if (current === this) current = null
     listenerCount = 0
     FmControlService.onStationListClosed = null
     FmControlService.onUserPower = null
@@ -699,6 +701,12 @@ class StreamService : Service() {
       1 -> "1 listening"
       else -> "$n listening"
     }
+
+    @Volatile
+    private var current: StreamService? = null
+
+    /** The same status the web page shows (station, song, mode…), for the app screen; null when stopped. */
+    fun status(): JSONObject? = current?.let { s -> runCatching { JSONObject(s.statusJson()) }.getOrNull() }
 
     /** True while the service is running (for the app screen). */
     @Volatile
