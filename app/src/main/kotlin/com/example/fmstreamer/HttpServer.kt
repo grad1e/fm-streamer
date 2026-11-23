@@ -191,6 +191,9 @@ h2{font-size:18px;margin:26px 4px 10px}
 .link{background:none;border:0;color:var(--muted);font:inherit;font-size:15px;text-decoration:underline;cursor:pointer;padding:10px}
 .spin{display:inline-block;width:16px;height:16px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes r{to{transform:rotate(1turn)}}
+/* stations and prev/next only while listening */
+body:not(.listening) #stations{display:none}
+body:not(.listening) .step{visibility:hidden}
 </style></head>
 <body><main>
 <h1><img src="/icon.svg" alt="">Radio</h1>
@@ -208,8 +211,10 @@ h2{font-size:18px;margin:26px 4px 10px}
   <div class="hint" id="hint">Tap the big button to listen</div>
 </section>
 
+<section id="stations">
 <h2>Choose a station</h2>
 <div class="grid" id="list"><div class="empty">Loading stations…</div></div>
+</section>
 
 <div class="help"><button class="link" id="fix">Sound not working? Tap here</button></div>
 </main>
@@ -252,6 +257,7 @@ function connect() {
 }
 function setPlaying(on) {
   want = on;
+  document.body.classList.toggle('listening', on);
   ${'$'}('playIcon').innerHTML = on ? STOP : PLAY;
   ${'$'}('play').setAttribute('aria-label', on ? 'Stop' : 'Play');
   if (on) { connect(); hint('Connecting…', false, true); }
@@ -377,8 +383,8 @@ if ('mediaSession' in navigator) {
   navigator.mediaSession.setActionHandler('play', () => setPlaying(true));
   navigator.mediaSession.setActionHandler('pause', () => setPlaying(false));
   navigator.mediaSession.setActionHandler('stop', () => setPlaying(false));
-  navigator.mediaSession.setActionHandler('nexttrack', () => ${'$'}('next').onclick());
-  navigator.mediaSession.setActionHandler('previoustrack', () => ${'$'}('prev').onclick());
+  navigator.mediaSession.setActionHandler('nexttrack', () => { if (want) ${'$'}('next').onclick(); });
+  navigator.mediaSession.setActionHandler('previoustrack', () => { if (want) ${'$'}('prev').onclick(); });
 }
 refresh();
 setInterval(() => { if (!changing) refresh(); }, 5000);

@@ -313,6 +313,8 @@ class StreamService : Service() {
     val fm = FmControlService.instance ?: return false
     val wasOff = !radioWanted(this)
     if (wasOff) setRadioWanted(this, true) // picking a station means "I want to listen"
+    // the FM app's station list doesn't work while its power is off: turn it on first
+    if (!fm.state().playing) restartRecording()
     val ok = synchronized(fmLock) {
       busy = "changing to $freq"
       try {
