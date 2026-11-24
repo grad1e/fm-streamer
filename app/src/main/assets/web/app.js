@@ -112,6 +112,8 @@ $('prev').onclick = () => change('/prev', 'the previous station');
 const tenths = f => f ? Math.round(parseFloat(f) * 10) : null;
 const mhz = t => (t / 10).toFixed(1);
 const savedName = f => { const st = status && status.stations.find(x => x.f === f); return st && st.name; };
+// where the dial was let go, shown until the radio has actually tuned there (or failed to)
+let dialTarget = null;
 const dial = createDial($('dial'), {
   onMove(t) {
     const f = mhz(t);
@@ -120,10 +122,13 @@ const dial = createDial($('dial'), {
     $('station').textContent = (onAir ? status.station : savedName(f)) || 'FM';
     $('song').textContent = onAir ? (status.song || '') : '';
   },
-  onSettle(t) {
+  async onSettle(t) {
     const f = mhz(t);
     if (!status || f === status.frequency) { render(); return; }
-    change('/tune?f=' + f, savedName(f) || 'FM ' + f);
+    dialTarget = f;
+    await change('/tune?f=' + f, savedName(f) || 'FM ' + f);
+    dialTarget = null;
+    render();
   },
 });
 $('fix').onclick = async () => {
@@ -136,10 +141,12 @@ function render() {
   const s = status;
   if (!s) return;
   if (!dial.active) {
-    $('station').textContent = s.station || 'FM';
-    $('bigFreq').textContent = s.frequency || '--.-';
-    $('song').textContent = s.song || '';
-    dial.show(tenths(s.frequency));
+    const pending = dialTarget && dialTarget !== s.frequency;
+    const f = pending ? dialTarget : s.frequency;
+    $('station').textContent = (pending ? savedName(f) : s.station) || 'FM';
+    $('bigFreq').textContent = f || '--.-';
+    $('song').textContent = pending ? '' : (s.song || '');
+    dial.show(tenths(f));
   }
   dial.setMarks(s.stations.map(x => tenths(x.f)));
   dial.setBusy(!!changing);
