@@ -13,10 +13,14 @@
 <h1><img src="/icon.svg" alt="">Radio</h1>
 
 <section class="now" aria-live="polite">
-  <div class="label">Now on the radio</div>
   <div class="station" id="station">…</div>
-  <div class="freq" id="freq"></div>
+  <div class="bigfreq"><span id="bigFreq">--.-</span><span class="unit">MHz</span></div>
   <div class="song" id="song"></div>
+  <div class="dialwrap">
+    <canvas id="dial" class="dial" tabindex="0" role="slider" aria-label="Tuning dial"
+      aria-valuemin="87.5" aria-valuemax="108"></canvas>
+    <div class="dialhint">Drag the dial to tune</div>
+  </div>
   <div class="controls">
     <button class="round step" id="prev" aria-label="Previous station"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg></button>
     <button class="round play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
@@ -28,13 +32,10 @@
 <section id="stations">
 <h2>Choose a station</h2>
 <div class="grid" id="list"><div class="empty">Loading stations…</div></div>
-<form class="tuneto" id="tuneForm">
-  <input id="tuneInput" type="text" inputmode="decimal" autocomplete="off" placeholder="Other frequency, e.g. 98.3" aria-label="Frequency in MHz">
-  <button type="submit" id="tuneBtn">Tune</button>
-</form>
 </section>
 
 <div class="help"><button class="link" id="fix">Sound not working? Tap here</button></div>
 </main>
+<script src="/dial.js"></script>
 <script src="/app.js"></script>
 </body></html>

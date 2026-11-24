@@ -108,18 +108,24 @@ async function change(path, label) {
 }
 $('next').onclick = () => change('/next', 'the next station');
 $('prev').onclick = () => change('/prev', 'the previous station');
-// any frequency, not only the saved stations
-$('tuneForm').onsubmit = e => {
-  e.preventDefault();
-  const input = $('tuneInput');
-  const mhz = parseFloat(input.value.replace(',', '.'));
-  if (!(mhz >= 87.5 && mhz <= 108)) { hint('Enter a frequency between 87.5 and 108', true); input.select(); return; }
-  const f = mhz.toFixed(1);
-  input.value = '';
-  input.blur();
-  if (status && f === status.frequency) return;
-  change('/tune?f=' + f, 'FM ' + f);
-};
+// the tuning dial: shows the frequency it's on while it moves, tunes once it settles
+const tenths = f => f ? Math.round(parseFloat(f) * 10) : null;
+const mhz = t => (t / 10).toFixed(1);
+const savedName = f => { const st = status && status.stations.find(x => x.f === f); return st && st.name; };
+const dial = createDial($('dial'), {
+  onMove(t) {
+    const f = mhz(t);
+    $('bigFreq').textContent = f;
+    const onAir = status && f === status.frequency;
+    $('station').textContent = (onAir ? status.station : savedName(f)) || 'FM';
+    $('song').textContent = onAir ? (status.song || '') : '';
+  },
+  onSettle(t) {
+    const f = mhz(t);
+    if (!status || f === status.frequency) { render(); return; }
+    change('/tune?f=' + f, savedName(f) || 'FM ' + f);
+  },
+});
 $('fix').onclick = async () => {
   hint('Fixing the sound…', false, true);
   if (status && !status.live) await post('/restart');
@@ -129,10 +135,14 @@ $('fix').onclick = async () => {
 function render() {
   const s = status;
   if (!s) return;
-  const cur = s.stations.find(x => x.f === s.frequency);
-  $('station').textContent = s.station || (s.frequency ? 'FM ' + s.frequency : '…');
-  $('freq').textContent = s.frequency ? s.frequency + ' FM' : '';
-  $('song').textContent = s.song || '';
+  if (!dial.active) {
+    $('station').textContent = s.station || 'FM';
+    $('bigFreq').textContent = s.frequency || '--.-';
+    $('song').textContent = s.song || '';
+    dial.show(tenths(s.frequency));
+  }
+  dial.setMarks(s.stations.map(x => tenths(x.f)));
+  dial.setBusy(!!changing);
   document.title = (s.station || 'Radio') + (s.frequency ? ' · ' + s.frequency : '');
   const list = $('list');
   if (!s.stations.length) { list.innerHTML = '<div class="empty">Stations will appear here shortly.</div>'; }
@@ -150,7 +160,6 @@ function render() {
     });
   }
   ['prev', 'next'].forEach(id => $(id).disabled = !!changing || !s.stations.length);
-  $('tuneBtn').disabled = !!changing;
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: s.station || ('FM ' + (s.frequency || '')), artist: s.song || 'Radio', artwork: [{ src: '/icon.svg', sizes: '96x96', type: 'image/svg+xml' }] });
   }
