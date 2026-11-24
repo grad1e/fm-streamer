@@ -108,6 +108,18 @@ async function change(path, label) {
 }
 $('next').onclick = () => change('/next', 'the next station');
 $('prev').onclick = () => change('/prev', 'the previous station');
+// any frequency, not only the saved stations
+$('tuneForm').onsubmit = e => {
+  e.preventDefault();
+  const input = $('tuneInput');
+  const mhz = parseFloat(input.value.replace(',', '.'));
+  if (!(mhz >= 87.5 && mhz <= 108)) { hint('Enter a frequency between 87.5 and 108', true); input.select(); return; }
+  const f = mhz.toFixed(1);
+  input.value = '';
+  input.blur();
+  if (status && f === status.frequency) return;
+  change('/tune?f=' + f, 'FM ' + f);
+};
 $('fix').onclick = async () => {
   hint('Fixing the sound…', false, true);
   if (status && !status.live) await post('/restart');
@@ -138,6 +150,7 @@ function render() {
     });
   }
   ['prev', 'next'].forEach(id => $(id).disabled = !!changing || !s.stations.length);
+  $('tuneBtn').disabled = !!changing;
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: s.station || ('FM ' + (s.frequency || '')), artist: s.song || 'Radio', artwork: [{ src: '/icon.svg', sizes: '96x96', type: 'image/svg+xml' }] });
   }

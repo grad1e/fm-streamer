@@ -28,6 +28,10 @@ h2{font-size:18px;margin:26px 4px 10px}
 .st.on{border-color:var(--brand);background:var(--soft)}
 .st.on span::after{content:" · playing";color:var(--brand);font-weight:600}
 .st:disabled{opacity:.5}
+.tuneto{display:flex;gap:10px;margin-top:12px}
+.tuneto input{flex:1;min-width:0;font:inherit;padding:12px 14px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.tuneto button{font:inherit;font-weight:600;padding:0 22px;border:0;border-radius:14px;background:var(--brand);color:var(--brand-ink);cursor:pointer}
+.tuneto button:disabled{opacity:.5}
 .empty{color:var(--muted);font-size:16px;padding:8px 4px}
 .help{margin-top:28px;text-align:center}
 .link{background:none;border:0;color:var(--muted);font:inherit;font-size:15px;text-decoration:underline;cursor:pointer;padding:10px}
