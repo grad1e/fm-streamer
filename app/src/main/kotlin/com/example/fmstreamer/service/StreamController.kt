@@ -47,14 +47,17 @@ class StreamController(private val app: AppContainer) {
     }
   }
 
+  /** Serves the page and stream, moving to a new port whenever it's changed. */
   private suspend fun serve() {
     val api = WebApi(app.webAssets, app.audio, radio, app.state, ::onListener)
-    try {
-      HttpServer(app.settings.port, api::route).serve()
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      log.add("web server failed: ${e.message}")
+    app.settings.port.collectLatest { port ->
+      try {
+        HttpServer(port, api::route).serve()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        log.add("web server failed on port $port: ${e.message}")
+      }
     }
   }
 
@@ -96,7 +99,7 @@ class StreamController(private val app: AppContainer) {
         radio.stopStockFmApp() // it would otherwise hold the tuner and audio path
         if (app.settings.radioWanted.value) radio.start()
       } else {
-        log.add("Shizuku stopped: no radio until it's started again")
+        log.add("radio engine disconnected (Shizuku stopped, or the engine died): no radio until it reconnects")
         app.live.clear()
         radio.refresh()
       }

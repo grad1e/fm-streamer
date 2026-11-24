@@ -9,10 +9,15 @@ import kotlinx.coroutines.flow.asStateFlow
 class Settings(context: Context) {
   private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-  /** Port of the web page and stream. */
-  var port: Int
-    get() = prefs.getInt("port", DEFAULT_PORT)
-    set(v) { prefs.edit().putInt("port", v).commit() }
+  private val _port = MutableStateFlow(prefs.getInt("port", DEFAULT_PORT))
+
+  /** Port of the web page and stream; the server moves when it changes. */
+  val port: StateFlow<Int> = _port.asStateFlow()
+
+  fun setPort(port: Int) {
+    prefs.edit().putInt("port", port).apply()
+    _port.value = port
+  }
 
   /** Whether streaming should run; Stop turns it off so a reboot doesn't restart it. */
   var enabled: Boolean

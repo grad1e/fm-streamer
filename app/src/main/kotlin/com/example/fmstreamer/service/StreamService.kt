@@ -9,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.fmstreamer.AppContainer
 import com.example.fmstreamer.appContainer
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -27,18 +28,16 @@ class StreamService : LifecycleService() {
     app = appContainer
     notification = StreamNotification(this)
     locks = WakeLocks(this)
-    val port = app.settings.port
     ServiceCompat.startForeground(
-      this, StreamNotification.ID, notification.build(app.state.value, port), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+      this, StreamNotification.ID, notification.build(app.state.value, app.settings.port.value),
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
     )
     app.log.add("service started")
     val onFailure = CoroutineExceptionHandler { _, e -> app.log.add("internal error: $e") }
     lifecycleScope.launch(onFailure) { StreamController(app).run() }
     lifecycleScope.launch {
-      app.state
-        .map { Triple(it.engineConnected, it.antenna, it.listeners) }
-        .distinctUntilChanged()
-        .collect { notification.show(app.state.value, port) }
+      combine(app.state.map { Triple(it.engineConnected, it.antenna, it.listeners) }.distinctUntilChanged(), app.settings.port) { _, port -> port }
+        .collect { port -> notification.show(app.state.value, port) }
     }
     lifecycleScope.launch {
       app.state.map { it.radio.on }.distinctUntilChanged().collect(locks::hold)
@@ -78,11 +77,5 @@ class StreamService : LifecycleService() {
       context.stopService(Intent(context, StreamService::class.java))
     }
 
-    /** Saves a new port and restarts so the server listens on it. */
-    fun setPort(context: Context, port: Int) {
-      context.appContainer.settings.port = port
-      context.stopService(Intent(context, StreamService::class.java))
-      start(context)
-    }
   }
 }

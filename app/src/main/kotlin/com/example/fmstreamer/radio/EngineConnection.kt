@@ -40,7 +40,9 @@ class EngineConnection(private val context: Context) {
     Shizuku.removeBinderReceivedListener(binderReceived)
     Shizuku.removeBinderDeadListener(binderDead)
     Shizuku.removeRequestPermissionResultListener(permissionResult)
-    runCatching { Shizuku.unbindUserService(args(), connection, true) }
+    // just disconnect: killing the engine process here races with a quick restart binding it again
+    // (the radio is already off by now); it ends with this app's process or is replaced on update
+    runCatching { Shizuku.unbindUserService(args(), connection, false) }
     _engine.value = null
   }
 

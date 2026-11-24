@@ -31,7 +31,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val stream: StateFlow<StreamState> = app.state
   val stations: StateFlow<List<Station>> = app.stations.all
   val log: StateFlow<List<String>> = app.log.recent
-  val port: Int get() = app.settings.port
+  val port: StateFlow<Int> = app.settings.port
 
   /** Shizuku has no change callbacks for install/start, so check it every couple of seconds. */
   val shizuku: StateFlow<ShizukuStatus> = flow {
@@ -50,7 +50,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun startStreaming() = StreamService.start(getApplication())
   fun stopStreaming() = StreamService.stop(getApplication())
-  fun setPort(port: Int) = StreamService.setPort(getApplication(), port)
+  fun setPort(port: Int) = app.settings.setPort(port)
 
   fun allowShizuku() = app.engine.requestPermission()
   fun retryShizuku() { app.engine.bindIfNeeded() }

@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     val earphones by viewModel.earphones.collectAsStateWithLifecycle()
     val scan by viewModel.scan.collectAsStateWithLifecycle()
     val log by viewModel.log.collectAsStateWithLifecycle()
+    val port by viewModel.port.collectAsStateWithLifecycle()
 
     // battery and notification settings change outside the app: re-check on every return
     var resumes by remember { mutableIntStateOf(0) }
@@ -71,7 +72,7 @@ class MainActivity : ComponentActivity() {
     ) {
       Text("FM Streamer", style = MaterialTheme.typography.headlineMedium)
       StatusCard(stream, onStart = viewModel::startStreaming, onStop = viewModel::stopStreaming)
-      AddressCard(remember(resumes) { localAddresses() }, viewModel.port, onPortChange = viewModel::setPort)
+      AddressCard(remember(resumes) { localAddresses() }, port, onPortChange = viewModel::setPort)
       ShizukuCard(
         shizuku,
         onOpenShizuku = { packageManager.getLaunchIntentForPackage(EngineConnection.SHIZUKU_PACKAGE)?.let(::startActivity) },
