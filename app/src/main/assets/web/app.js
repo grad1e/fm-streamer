@@ -1,0 +1,177 @@
+const $ = id => document.getElementById(id);
+const PLAY = '<path fill="currentColor" d="M8 5v14l11-7z"/>';
+const STOP = '<path fill="currentColor" d="M6 6h12v12H6z"/>';
+// Two players are used during a station change: the old one keeps playing until the new one
+// actually makes sound, then they swap. Event handlers only act for the current player.
+function makePlayer() {
+  const a = new Audio();
+  a.preload = 'none';
+  a.addEventListener('playing', () => { if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
+  a.addEventListener('error', () => { if (a === audio && want && !changing) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
+  a.addEventListener('ended', () => { if (a === audio && want && !changing) setTimeout(connect, 1000); });
+  return a;
+}
+function stopPlayer(a) { a.pause(); a.removeAttribute('src'); a.load(); }
+function waitPlaying(a, ms) {
+  return new Promise(res => {
+    const t = setTimeout(() => { a.removeEventListener('playing', ok); res(false); }, ms);
+    function ok() { clearTimeout(t); res(true); }
+    a.addEventListener('playing', ok, { once: true });
+  });
+}
+let audio = makePlayer();
+let want = false, status = null, changing = null, lastTime = 0, stuckSince = 0, antennaWarned = false;
+
+function hint(text, bad, spin) {
+  const h = $('hint');
+  h.className = 'hint' + (bad ? ' bad' : '');
+  h.innerHTML = (spin ? '<span class="spin"></span>' : '') + text;
+}
+function nameOf(s) { return s && s.name ? s.name : 'Station'; }
+
+function connect() {
+  audio.src = '/stream?t=' + Date.now();
+  audio.play().catch(() => {});
+  lastTime = 0; stuckSince = Date.now();
+}
+function setPlaying(on) {
+  want = on;
+  document.body.classList.toggle('listening', on);
+  $('playIcon').innerHTML = on ? STOP : PLAY;
+  $('play').setAttribute('aria-label', on ? 'Stop' : 'Play');
+  if (on) { connect(); hint('Connecting…', false, true); }
+  else { audio.pause(); audio.removeAttribute('src'); audio.load(); hint('Tap the big button to listen'); }
+}
+$('play').onclick = async () => {
+  const btn = $('play');
+  if (want) {
+    // Stop: stop here, and switch the radio off too unless someone else is listening
+    setPlaying(false);
+    btn.disabled = true;
+    hint('Turning the radio off…', false, true);
+    const r = await postJson('/radio/off');
+    btn.disabled = false;
+    await refresh();
+    if (r && r.others) hint('Stopped here. Someone else is still listening, so the radio stays on.');
+    else if (r && r.ok) hint('The radio is off. Tap the big button to turn it on.');
+    else hint('Stopped here.');
+  } else {
+    if (status && status.radioWanted === false) {
+      btn.disabled = true;
+      hint('Turning the radio on…', false, true);
+      await postJson('/radio/on');
+      btn.disabled = false;
+    }
+    setPlaying(true);
+  }
+};
+// if the sound freezes for 12 seconds, reconnect
+setInterval(() => {
+  if (!want) return;
+  if (audio.currentTime > lastTime) { lastTime = audio.currentTime; stuckSince = Date.now(); return; }
+  if (Date.now() - stuckSince > 12000) {
+    if (status && status.radioWanted === false) { refresh(); return; }
+    hint('Reconnecting…', false, true); connect();
+  }
+}, 2000);
+
+async function postJson(path) {
+  try { const r = await fetch(path, { method: 'POST' }); return await r.json(); } catch (e) { return null; }
+}
+async function post(path) { const j = await postJson(path); return !!(j && j.ok); }
+async function change(path, label) {
+  if (changing) return;
+  changing = label;
+  render();
+  hint('Changing to ' + label + '…', false, true);
+  const r = await postJson(path);
+  if (!r || !r.ok) {
+    changing = null; render();
+    hint('Could not change the station. Please try again.', true);
+    return;
+  }
+  if (want) {
+    // Load the new station from the exact point it started; keep the old one playing until
+    // the new sound begins, so the screen and the sound change together.
+    const next = makePlayer();
+    next.src = '/stream?t=' + Date.now() + (r.mark ? '&mark=' + r.mark : '');
+    next.play().catch(() => {});
+    await waitPlaying(next, 20000);
+    const old = audio;
+    audio = next;
+    stopPlayer(old);
+    lastTime = 0; stuckSince = Date.now();
+  }
+  changing = null;
+  await refresh();
+  hint(want ? 'Playing' : 'Tap the big button to listen');
+}
+$('next').onclick = () => change('/next', 'the next station');
+$('prev').onclick = () => change('/prev', 'the previous station');
+$('fix').onclick = async () => {
+  hint('Fixing the sound…', false, true);
+  if (status && !status.live) await post('/restart');
+  if (!want) setPlaying(true); else connect();
+};
+
+function render() {
+  const s = status;
+  if (!s) return;
+  const cur = s.stations.find(x => x.f === s.frequency);
+  $('station').textContent = s.station || (s.frequency ? 'FM ' + s.frequency : '…');
+  $('freq').textContent = s.frequency ? s.frequency + ' FM' : '';
+  $('song').textContent = s.song || '';
+  document.title = (s.station || 'Radio') + (s.frequency ? ' · ' + s.frequency : '');
+  const list = $('list');
+  if (!s.stations.length) { list.innerHTML = '<div class="empty">Stations will appear here shortly.</div>'; }
+  else {
+    list.innerHTML = '';
+    s.stations.forEach(st => {
+      const b = document.createElement('button');
+      b.className = 'st' + (st.f === s.frequency ? ' on' : '');
+      b.disabled = !!changing;
+      b.innerHTML = '<b></b><span></span>';
+      b.querySelector('b').textContent = st.name || ('FM ' + st.f);
+      b.querySelector('span').textContent = st.f + ' FM';
+      b.onclick = () => { if (st.f !== s.frequency) change('/tune?f=' + encodeURIComponent(st.f), st.name || ('FM ' + st.f)); };
+      list.appendChild(b);
+    });
+  }
+  ['prev', 'next'].forEach(id => $(id).disabled = !!changing || !s.stations.length);
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: s.station || ('FM ' + (s.frequency || '')), artist: s.song || 'Radio', artwork: [{ src: '/icon.svg', sizes: '96x96', type: 'image/svg+xml' }] });
+  }
+}
+async function refresh() {
+  try {
+    status = await (await fetch('/status', { cache: 'no-store' })).json();
+    render();
+    if (!changing && !status.ok) hint('The radio phone needs attention.', true);
+    else if (!changing && status.antenna === false) {
+      antennaWarned = true;
+      hint('The radio phone\'s earphones (its antenna) are unplugged. Please plug them back in.', true);
+    } else if (antennaWarned && !changing) {
+      // earphones are back: the phone restarts the radio; reconnect to pick up the sound
+      antennaWarned = false;
+      if (want) { hint('Reconnecting…', false, true); setTimeout(connect, 6000); }
+      else hint('Tap the big button to listen');
+    }
+    else if (!changing && want && status.radioWanted === false) {
+      // the radio was turned off elsewhere (on the phone): stop here too, like the Stop button
+      setPlaying(false);
+      hint('The radio was turned off. Tap the big button to turn it on.');
+    }
+    else if (!changing && !want && status.radioWanted === false) hint('The radio is off. Tap the big button to turn it on.');
+  } catch (e) {
+    if (!changing) hint('Cannot reach the radio. Check your internet.', true);
+  }
+}
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.setActionHandler('play', () => setPlaying(true));
+  navigator.mediaSession.setActionHandler('pause', () => setPlaying(false));
+  navigator.mediaSession.setActionHandler('stop', () => setPlaying(false));
+  navigator.mediaSession.setActionHandler('nexttrack', () => { if (want) $('next').onclick(); });
+  navigator.mediaSession.setActionHandler('previoustrack', () => { if (want) $('prev').onclick(); });
+}
+refresh();
+setInterval(() => { if (!changing) refresh(); }, 5000);

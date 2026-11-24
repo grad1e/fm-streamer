@@ -1,4 +1,4 @@
-package com.example.fmstreamer
+package com.example.fmstreamer.radio
 
 import android.annotation.SuppressLint
 import android.content.Context

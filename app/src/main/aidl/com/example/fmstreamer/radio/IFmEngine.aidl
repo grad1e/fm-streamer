@@ -1,4 +1,4 @@
-package com.example.fmstreamer;
+package com.example.fmstreamer.radio;
 
 /** The FM engine, running as the adb shell user through Shizuku. */
 interface IFmEngine {
