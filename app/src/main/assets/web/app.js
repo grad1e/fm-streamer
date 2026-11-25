@@ -137,9 +137,28 @@ $('fix').onclick = async () => {
   if (!want) setPlaying(true); else connect();
 };
 
+// the radio phone's battery, so someone notices before it runs flat
+function renderBattery(b) {
+  const el = $('battery');
+  el.hidden = !b;
+  if (!b) return;
+  const low = b.percent <= 20 && !b.charging;
+  el.className = 'battery' + (low ? ' low' : b.charging ? ' charging' : '');
+  const w = Math.max(1, Math.round(b.percent / 100 * 18));
+  el.innerHTML = '<svg viewBox="0 0 26 14" aria-hidden="true">' +
+    '<rect x="1" y="1" width="21" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+    '<rect x="23" y="4.5" width="2" height="5" rx="1" fill="currentColor"/>' +
+    '<rect x="2.5" y="2.5" width="' + w + '" height="9" rx="1.2" fill="currentColor"/>' +
+    (b.charging ? '<path d="M12.5 2 8 7.6h3.2L10 12l4.6-5.6h-3.2z" fill="var(--card)" stroke="var(--card)" stroke-width=".6"/>' : '') +
+    '</svg>' + b.percent + '%';
+  el.title = 'Radio phone battery: ' + b.percent + '%' + (b.charging ? ', charging' : low ? ', please charge it' : '');
+  el.setAttribute('aria-label', el.title);
+}
+
 function render() {
   const s = status;
   if (!s) return;
+  renderBattery(s.battery);
   if (!dial.active) {
     const pending = dialTarget && dialTarget !== s.frequency;
     const f = pending ? dialTarget : s.frequency;

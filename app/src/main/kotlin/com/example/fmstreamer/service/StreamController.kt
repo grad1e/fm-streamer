@@ -49,7 +49,7 @@ class StreamController(private val app: AppContainer) {
 
   /** Serves the page and stream, moving to a new port whenever it's changed. */
   private suspend fun serve() {
-    val api = WebApi(app.webAssets, app.audio, radio, app.state, ::onListener)
+    val api = WebApi(app.webAssets, app.audio, radio, app.battery, app.state, ::onListener)
     app.settings.port.collectLatest { port ->
       try {
         HttpServer(port, api::route).serve()

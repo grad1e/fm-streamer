@@ -1,5 +1,6 @@
 package com.example.fmstreamer.web
 
+import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.RadioController
 import com.example.fmstreamer.service.StreamState
 import kotlinx.coroutines.delay
@@ -13,13 +14,14 @@ import org.json.JSONObject
  * The web page's routes:
  *   GET  /, /app.js, …   the page's files (assets/web)
  *   GET  /stream         live AAC audio (?mark= after a station change)
- *   GET  /status         JSON state (station, song, station list)
+ *   GET  /status         JSON state (station, song, station list, phone battery)
  *   POST /tune?f=93.5, /next, /prev, /restart, /radio/on, /radio/off
  */
 class WebApi(
   private val assets: WebAssets,
   private val audio: AudioStream,
   private val radio: RadioController,
+  private val battery: PhoneBattery,
   private val state: StateFlow<StreamState>,
   /** A player connected: turn the radio on if it was off. */
   private val onListener: suspend () -> Unit,
@@ -68,6 +70,7 @@ class WebApi(
     put("radioWanted", s.radioWanted)
     put("antenna", s.antenna)
     put("listeners", s.listeners)
+    put("battery", battery.read()?.let { JSONObject().put("percent", it.percent).put("charging", it.charging) } ?: JSONObject.NULL)
     put("frequency", s.radio.frequency ?: JSONObject.NULL)
     put("station", s.stationName ?: JSONObject.NULL)
     put("song", s.song ?: JSONObject.NULL)

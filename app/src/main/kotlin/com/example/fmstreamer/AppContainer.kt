@@ -8,6 +8,7 @@ import com.example.fmstreamer.data.Settings
 import com.example.fmstreamer.data.Stations
 import com.example.fmstreamer.radio.Antenna
 import com.example.fmstreamer.radio.EngineConnection
+import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.RadioController
 import com.example.fmstreamer.service.StreamState
 import com.example.fmstreamer.web.AudioStream
@@ -21,6 +22,7 @@ class AppContainer(context: Context) {
   val stations = Stations(context)
   val log = EventLog(context)
   val antenna = Antenna(context)
+  val battery = PhoneBattery(context)
   val engine = EngineConnection(context)
   val live = LiveBuffer()
   val audio = AudioStream(live)
