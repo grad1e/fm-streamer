@@ -6,7 +6,8 @@ const STOP = '<path fill="currentColor" d="M6 6h12v12H6z"/>';
 function makePlayer() {
   const a = new Audio();
   a.preload = 'none';
-  a.addEventListener('playing', () => { if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
+  a.addEventListener('playing', () => { if (a === audio) soundOn(true); if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
+  ['waiting', 'stalled', 'pause', 'emptied', 'error'].forEach(ev => a.addEventListener(ev, () => { if (a === audio) soundOn(false); }));
   a.addEventListener('error', () => { if (a === audio && want && !changing) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
   a.addEventListener('ended', () => { if (a === audio && want && !changing) setTimeout(connect, 1000); });
   return a;
@@ -21,6 +22,10 @@ function waitPlaying(a, ms) {
 }
 let audio = makePlayer();
 let want = false, status = null, changing = null, lastTime = 0, stuckSince = 0, antennaWarned = false;
+// the frequency a station change is heading to (its card shows "Tuning…"), when known
+let pendingF = null;
+// "· playing" on the station's card only while sound is actually coming out
+function soundOn(on) { document.body.classList.toggle('playing', on); }
 
 function hint(text, bad, spin) {
   const h = $('hint');
@@ -40,7 +45,7 @@ function setPlaying(on) {
   $('playIcon').innerHTML = on ? STOP : PLAY;
   $('play').setAttribute('aria-label', on ? 'Stop' : 'Play');
   if (on) { connect(); hint('Connecting…', false, true); }
-  else { audio.pause(); audio.removeAttribute('src'); audio.load(); hint('Tap the big button to listen'); }
+  else { audio.pause(); audio.removeAttribute('src'); audio.load(); soundOn(false); hint('Tap the big button to listen'); }
 }
 $('play').onclick = async () => {
   const btn = $('play');
@@ -79,14 +84,15 @@ async function postJson(path) {
   try { const r = await fetch(path, { method: 'POST' }); return await r.json(); } catch (e) { return null; }
 }
 async function post(path) { const j = await postJson(path); return !!(j && j.ok); }
-async function change(path, label) {
+async function change(path, label, f) {
   if (changing) return;
   changing = label;
+  pendingF = f || null;
   render();
   hint('Changing to ' + label + '…', false, true);
   const r = await postJson(path);
   if (!r || !r.ok) {
-    changing = null; render();
+    changing = null; pendingF = null; render();
     hint('Could not change the station. Please try again.', true);
     return;
   }
@@ -100,9 +106,10 @@ async function change(path, label) {
     const old = audio;
     audio = next;
     stopPlayer(old);
+    soundOn(!next.paused);
     lastTime = 0; stuckSince = Date.now();
   }
-  changing = null;
+  changing = null; pendingF = null;
   await refresh();
   hint(want ? 'Playing' : 'Tap the big button to listen');
 }
@@ -126,7 +133,7 @@ const dial = createDial($('dial'), {
     const f = mhz(t);
     if (!status || f === status.frequency) { render(); return; }
     dialTarget = f;
-    await change('/tune?f=' + f, savedName(f) || 'FM ' + f);
+    await change('/tune?f=' + f, savedName(f) || 'FM ' + f, f);
     dialTarget = null;
     render();
   },
@@ -176,12 +183,18 @@ function render() {
     list.innerHTML = '';
     s.stations.forEach(st => {
       const b = document.createElement('button');
-      b.className = 'st' + (st.f === s.frequency ? ' on' : '');
+      // while a change runs, the card it's heading to says so (the old one lets go of "playing")
+      const pending = changing && st.f === pendingF;
+      const on = !changing && st.f === s.frequency;
+      b.className = 'st' + (on ? ' on' : '') + (pending ? ' pending' : '');
+      if (on) b.setAttribute('aria-current', 'true');
       b.disabled = !!changing;
       b.innerHTML = '<b></b><span></span>';
       b.querySelector('b').textContent = st.name || ('FM ' + st.f);
-      b.querySelector('span').textContent = st.f + ' FM';
-      b.onclick = () => { if (st.f !== s.frequency) change('/tune?f=' + encodeURIComponent(st.f), st.name || ('FM ' + st.f)); };
+      const sub = b.querySelector('span');
+      if (pending) sub.innerHTML = '<span class="spin"></span>Tuning…';
+      else sub.textContent = st.f + ' FM';
+      b.onclick = () => { if (st.f !== s.frequency) change('/tune?f=' + encodeURIComponent(st.f), st.name || ('FM ' + st.f), st.f); };
       list.appendChild(b);
     });
   }

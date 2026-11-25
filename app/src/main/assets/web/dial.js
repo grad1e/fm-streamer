@@ -1,10 +1,10 @@
-// A horizontal FM tuning scale with a fixed needle in the middle. Drag (or swipe) the scale, tap a
-// spot on it, use the arrow keys or the mouse wheel. Values are in tenths of a MHz (875 = 87.5).
+// A horizontal FM tuning scale with a fixed needle in the middle. Drag (or swipe sideways) the
+// scale, click a spot on it, use the arrow keys or the mouse wheel. Values are in tenths of a MHz (875 = 87.5).
 // onMove(tenths) reports every change; onSettle(tenths) fires once the user has stopped moving it.
 const DIAL_MIN = 875, DIAL_MAX = 1080;
 const PX_PER_TENTH = 5;     // CSS pixels between 0.1 MHz ticks (about 7 MHz across a phone)
 const SETTLE_MS = 600;      // quiet time after the last movement before tuning
-const TAP_SLOP = 6;         // a pointer that moves less than this is a tap
+const TAP_SLOP = 8;         // movement (px) before a touch counts as a drag or a scroll
 
 function createDial(canvas, { onMove, onSettle }) {
   let value = 1000;          // tenths, may be fractional while dragging
@@ -96,29 +96,41 @@ function createDial(canvas, { onMove, onSettle }) {
     }, SETTLE_MS);
   }
 
+  // A drag only starts once the pointer has clearly moved sideways, so a thumb scrolling the page
+  // past the dial (or resting on it) never changes the station. A mouse click still jumps there;
+  // a finger tap doesn't, because on a phone a tap on the dial is almost always an accident.
   canvas.addEventListener('pointerdown', e => {
-    if (busy) return;
-    canvas.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, value, moved: false };
-    active = true;
-    clearTimeout(settleTimer);
+    if (busy || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    drag = { x: e.clientX, y: e.clientY, value, moved: false, id: e.pointerId, mouse: e.pointerType === 'mouse' };
   });
   canvas.addEventListener('pointermove', e => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x;
-    if (Math.abs(dx) > TAP_SLOP) drag.moved = true;
-    if (drag.moved) moveTo(drag.value - dx / PX_PER_TENTH);
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(dy) > TAP_SLOP && Math.abs(dy) >= Math.abs(dx)) { drag = null; return; } // a scroll
+      if (Math.abs(dx) <= TAP_SLOP) return;
+      drag.moved = true;
+      active = true;
+      clearTimeout(settleTimer);
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add('dragging');
+    }
+    moveTo(drag.value - dx / PX_PER_TENTH);
   });
   const release = e => {
-    if (!drag) return;
-    if (!drag.moved && e.type === 'pointerup') {
-      // a tap: bring the tapped spot to the needle
-      const rect = canvas.getBoundingClientRect();
-      moveTo(value + (e.clientX - rect.left - rect.width / 2) / PX_PER_TENTH);
-    }
+    if (!drag || e.pointerId !== drag.id) return;
+    const { moved, mouse } = drag;
     drag = null;
-    moveTo(Math.round(value));
-    settleSoon();
+    canvas.classList.remove('dragging');
+    if (moved) {
+      moveTo(Math.round(value));
+      settleSoon();
+    } else if (mouse && e.type === 'pointerup') {
+      // a click: bring the clicked spot to the needle
+      const rect = canvas.getBoundingClientRect();
+      moveTo(Math.round(value + (e.clientX - rect.left - rect.width / 2) / PX_PER_TENTH));
+      settleSoon();
+    }
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
