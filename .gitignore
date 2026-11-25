@@ -1,19 +1,51 @@
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+# Based on the Android Studio project template (`android create empty-activity`),
+# extended for this repository.
+
+# --- Gradle and Kotlin -------------------------------------------------------
+.gradle/
+build/
+.kotlin/
+# per-machine SDK path
 local.properties
 
-# test captures
+# --- Android build outputs -----------------------------------------------------
+*.apk
+*.aab
+*.ap_
+*.dex
+/captures/
+.externalNativeBuild/
+.cxx/
+# R8/ProGuard mapping files from release builds
+mapping.txt
+
+# --- Signing keys and secrets (never commit these) --------------------------------
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+.env
+.env.*
+
+# --- IDEs ----------------------------------------------------------------------
+# Android Studio / IntelliJ: all of .idea is per-machine for this project
+.idea/
+*.iml
+.vscode/
+.fleet/
+
+# --- Tools ---------------------------------------------------------------------
+# Claude Code's per-user settings (shared settings in .claude/settings.json stay tracked)
+.claude/settings.local.json
+# Impeccable design-critique snapshots and its live-server folders
+.impeccable/
+
+# --- OS and logs ---------------------------------------------------------------
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
+
+# --- This project --------------------------------------------------------------
+# test recordings from the FM experiments
 experiments/*.wav
-radio-stubs/build/
