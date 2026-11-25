@@ -1,0 +1,105 @@
+# FM Streamer
+
+Turn an old Android phone with an FM radio into a radio station you can listen to from any
+browser.
+
+The phone tunes the FM radio, records it, and serves a simple web page. Open the page on another
+phone or computer, press play, and hear the radio. The page also lets you change station, tune
+with a dial, and turn the radio off.
+
+<p align="center"><img src="docs/images/web-page.png" alt="The web page: station name, a big 91.9 MHz, a tuning dial, play controls and a grid of stations" width="320"></p>
+
+## Features
+
+- **Live FM in the browser.** AAC audio at 128 kbps, playable in any modern browser, with
+  lock-screen controls.
+- **Station list.** Scan for stations or add them by frequency, then rename and reorder them in
+  the app. Station names and song titles come from RDS when the station sends them.
+- **Tuning dial.** Drag, tap, scroll or use the arrow keys to pick any frequency.
+- **Gap-free station changes.** The old station keeps playing until the new one starts.
+- **Looks after itself.**
+  - Restarts the radio if the sound stops.
+  - Turns the radio off after 5 minutes with nobody listening, and back on when someone
+    connects.
+  - Starts again after the phone reboots.
+- **Works with the screen off.** Holds a wake lock only while the radio is on (about 42 mAh per
+  hour while streaming on the test phone).
+- **Shows the phone's battery** on the web page, so someone notices before it runs flat.
+
+## Requirements
+
+- **An Android phone with a built-in FM radio.** It has been tested on a Moto g04s (Unisoc
+  chipset, Android 14). Other Unisoc phones may work. Qualcomm and MediaTek phones need changes
+  (see [Other phones](#other-phones)).
+- **Wired earphones** plugged into the phone. They are the FM antenna.
+- **[Shizuku](https://shizuku.rikka.app/)**, installed and running. Android doesn't let normal
+  apps use the FM tuner, but the adb shell user can, and Shizuku lets this app run its radio code
+  as that user.
+- Wi-Fi. The listeners need to reach the phone over the network.
+
+## Setup
+
+1. Build and install the app (see [Building](#building)).
+2. Install Shizuku and start it, using wireless debugging (see Shizuku's own guide).
+3. Open FM Streamer, tap **Allow** in the Shizuku card, then **Start streaming**.
+4. Plug in wired earphones.
+5. In the app's **Stations** card, tap **Scan for stations** and add the stations you want.
+6. On another device on the same network, open `http://<phone-ip>:8000`. The app shows the
+   address.
+
+The app's checklist also asks you to set the phone's battery usage to **unrestricted** for this
+app and to allow notifications. Both keep it running in the background.
+
+**After a reboot**, the app starts on its own but has no radio until Shizuku is running again.
+Shizuku versions that start on boot fix this.
+
+### Listening from outside home
+
+The page is only on your local network. To reach it from elsewhere, put it behind something like
+[Tailscale](https://tailscale.com/) (Serve or Funnel) or a reverse proxy. The app doesn't
+handle this itself.
+
+## Building
+
+You need JDK 17+ and the Android SDK.
+
+```bash
+./gradlew assembleDebug
+```
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## How it works
+
+```
+FM tuner ─► recorder (runs as the shell user via Shizuku) ─► pipe ─► AAC encoder ─► 10 s buffer ─► HTTP ─► browsers
+```
+
+The web page is plain HTML, CSS and JavaScript in `app/src/main/assets/web/`. The app screen is
+Jetpack Compose.
+
+The full guide is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). It covers the two processes,
+the audio pipeline, every file, the HTTP API, the watchdog and the phone-specific parts.
+
+## Other phones
+
+Only `app/src/main/kotlin/com/example/fmstreamer/radio/FmEngine.kt` is specific to Unisoc
+phones:
+
+- It switches on the FM audio path with `UnisocAudioManager`.
+- It sets `fm_record=1`.
+- It records from audio source 1998.
+
+Another chipset needs its own way of doing these three things. Ports are welcome.
+
+## Limits
+
+- One station at a time (the phone has one tuner).
+- Built for a handful of listeners on a home network, not for public broadcasting.
+- Uses hidden Android APIs, so an Android update could break it.
+
+## License
+
+[MIT](LICENSE)
