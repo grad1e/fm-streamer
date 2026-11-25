@@ -1,0 +1,495 @@
+# FM Streamer: how it works
+
+A developer guide to this app, written so the code makes sense after time away from it.
+
+**What the app does:** an old Android phone with an FM tuner listens to FM radio and streams it
+as AAC audio to a small web page. Anyone who opens the page in a browser can listen, change the
+station, and turn the radio on or off.
+
+**The phone it was built for:** Moto g04s (Unisoc chipset), Android 14. Parts of the radio code
+are Unisoc-specific (see [Device-specific parts](#device-specific-parts)).
+
+---
+
+## Contents
+
+1. [The big picture](#the-big-picture)
+2. [Why Shizuku is needed](#why-shizuku-is-needed)
+3. [Two processes](#two-processes)
+4. [The audio pipeline](#the-audio-pipeline)
+5. [Code map](#code-map)
+6. [What happens when…](#what-happens-when)
+7. [The web page and its HTTP API](#the-web-page-and-its-http-api)
+8. [The watchdog](#the-watchdog)
+9. [Saved data](#saved-data)
+10. [Threading and coroutine rules](#threading-and-coroutine-rules)
+11. [Device-specific parts](#device-specific-parts)
+12. [Build, install, debug](#build-install-debug)
+13. [Gotchas](#gotchas-learned-the-hard-way)
+
+---
+
+## The big picture
+
+```mermaid
+flowchart LR
+  subgraph shell["Engine process (shell uid 2000, started by Shizuku)"]
+    T[FM tuner<br/>RadioTuner] --> R[AudioRecord<br/>source 1998]
+    R --> P[(PCM pipe)]
+  end
+  subgraph app["App process (me.daryl.fmstreamer)"]
+    P --> E[AacEncoder<br/>MediaCodec AAC-LC 128 kbps]
+    E --> B[LiveBuffer<br/>last 10 s of frames]
+    B --> A[AudioStream]
+    A --> H[HttpServer :8000]
+    W[WebAssets<br/>assets/web] --> H
+    C[RadioController] -- AIDL binder --> shell
+  end
+  H -- /stream, /status, POST /tune … --> Browser
+```
+
+In one sentence: **the engine records the tuner as raw PCM, sends it through a pipe to the app,
+and the app encodes it to AAC and serves it over HTTP to every connected browser.**
+
+The phone needs wired earphones plugged in, because they are the FM antenna.
+
+---
+
+## Why Shizuku is needed
+
+Normal Android apps **cannot** use the FM radio directly:
+
+- The broadcast-radio API (`android.hardware.radio.RadioManager`) is hidden and requires the
+  system permission `ACCESS_BROADCAST_RADIO`.
+- Recording the tuner (`AudioRecord` with the hidden source `RADIO_TUNER` = 1998) requires
+  `CAPTURE_AUDIO_OUTPUT`, also a system permission.
+
+The **adb shell user (uid 2000)** has both. [Shizuku](https://shizuku.rikka.app/) is an app that
+runs a process as the shell user (it's started over wireless debugging) and lets other apps run
+their own code inside a "user service" with that identity. That is what `FmEngine` is.
+
+So the app is split in two:
+
+| | App process | Engine process |
+|---|---|---|
+| Runs as | the app's own uid | shell (uid 2000) |
+| Started by | Android (activity, service, boot) | Shizuku, when the app binds |
+| Code | everything except `FmEngine` | `radio/FmEngine.kt` only |
+| Can | serve HTTP, encode, show UI | tune, record the tuner, `am force-stop` |
+
+**If Shizuku isn't running, there is no radio.** The app keeps running, serves the page (which
+says "The radio phone needs attention"), and connects again on its own when Shizuku comes back
+(`EngineConnection` listens for Shizuku's binder).
+
+---
+
+## Two processes
+
+The processes talk through an AIDL interface:
+[`IFmEngine.aidl`](../app/src/main/aidl/com/example/fmstreamer/radio/IFmEngine.aidl).
+
+| Call | What it does |
+|---|---|
+| `start(khz)` | Opens the tuner (if needed), tunes, switches on the FM audio path, starts recording |
+| `stop()` | Stops recording, switches off the audio path, closes the tuner |
+| `tune(khz)` | Changes station on an open tuner |
+| `status()` | JSON `{on, khz, ps, rt, bytes, rms}`: RDS name (`ps`), RDS text (`rt`), sound level (`rms`) |
+| `audio()` | Returns the read end of a new pipe that carries live PCM; replaces any older pipe |
+| `scan()` | Lists the stations the tuner can receive: JSON `[{khz, ps, signal}]` |
+| `forceStop(pkg)` | Runs `am force-stop` (used on the stock FM app) |
+| `destroy()` | Shizuku's fixed transaction code for unbinding; stops and exits |
+
+**Binding** is done by [`EngineConnection`](../app/src/main/kotlin/com/example/fmstreamer/radio/EngineConnection.kt):
+
+- `open()` registers Shizuku listeners. When Shizuku's binder appears (or permission is granted)
+  it calls `bindUserService`. The connected engine is published as
+  `engine: StateFlow<IFmEngine?>`. `null` means no engine.
+- The user-service `version` is the APK's `lastUpdateTime`, so **installing a new APK gives a
+  fresh engine process** with the new code.
+- `close()` unbinds with `remove = false`. Removing (killing) the engine here raced with a quick
+  restart binding it again, so it's left to die with the app process.
+
+**The radio-stubs module.** The hidden `android.hardware.radio.*` classes are not in the public
+SDK, so `:radio-stubs` has small Java stand-ins with the same signatures. The app uses them as
+`compileOnly`: they let the code compile, and at runtime the phone's real classes are used.
+
+---
+
+## The audio pipeline
+
+```
+tuner ─► AudioRecord (44.1 kHz, stereo, 16-bit PCM)      [engine, thread "fm-capture"]
+      ─► pipe (ParcelFileDescriptor)                       [crosses processes]
+      ─► AacEncoder (MediaCodec, AAC-LC, 128 kbps)         [app, IO dispatcher]
+      ─► + 7-byte ADTS header on each frame
+      ─► LiveBuffer (ring of ~10 s, frames numbered 0,1,2…)
+      ─► AudioStream.send() per listener ─► HTTP /stream (audio/aac)
+```
+
+Key ideas:
+
+- **One encoder, many listeners.** Audio is encoded once into `LiveBuffer`, and every listener
+  reads the same frames. Each AAC frame is 1024 samples (about 23 ms), so about 44 frames a
+  second.
+- **Frames are numbered.** `LiveBuffer.next` is the number the next frame gets. A reader asks
+  for frame `n` with `get(n, waitMs)`. If `n` is no longer kept, it gets the oldest one. If `n`
+  isn't encoded yet, it waits for it (on a `StateFlow`, not a busy loop).
+- **A new listener first gets the last ~2 s** (`BURST_FRAMES`) so playback starts at once.
+- **ADTS framing** makes each frame self-describing, so a browser can start at any frame. That
+  is why there's no container format (no MP4/HLS).
+- **About 58 MB per hour per listener** at 128 kbps.
+- **The engine also measures loudness** (`rms`, every 5 s). The watchdog uses it to detect
+  silence, because the recorder keeps delivering (silent) buffers even when the tuner has lost
+  its audio path.
+
+### Station changes without a gap ("mark")
+
+When the station changes, the browser must not hear the old station for a few seconds from
+the buffer:
+
+1. `RadioController.tune()` notes `live.next` before tuning, tunes, then sets
+   `lastTuneMark = max(before, live.next) + 13`. 13 frames (about 0.3 s) is the measured delay
+   from tune to the new audio reaching the encoder.
+2. It waits 800 ms so some of the new station is already buffered, then answers
+   `{"ok":true,"mark":N}`.
+3. The page opens a **second** `<audio>` player at `/stream?mark=N`. The server starts that
+   player exactly at frame N.
+4. The old player keeps playing until the new one fires `playing`, then the page swaps them.
+   Sound and screen change together.
+
+---
+
+## Code map
+
+All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
+
+### Top level
+
+| File | Role |
+|---|---|
+| `AppContainer.kt` | Manual dependency injection. Creates every long-lived object once; `App` (the `Application`) holds it; `context.appContainer` gets it anywhere. Also holds the shared `state` and `runLock`. |
+| `Cancellation.kt` | `closeOnCancel(resource) { … }`: closes a socket or pipe the moment the coroutine is cancelled (see [threading](#threading-and-coroutine-rules)). |
+
+### `radio/`: talking to the FM hardware
+
+| File | Role |
+|---|---|
+| `FmEngine.kt` | **Runs in the engine process.** Tuner, Unisoc audio path, `AudioRecord` capture thread, PCM pipe, RDS, scan. Plain threads and `synchronized`, no coroutines. |
+| `EngineConnection.kt` | Binds `FmEngine` through Shizuku; `engine` StateFlow; `ShizukuStatus` for the UI. |
+| `RadioController.kt` | The app-side API for the radio: `start`, `stop`, `restart`, `turnOn/turnOff(reason)`, `tune`, `step(±1)`, `scan`, `refresh`. Every call is a `suspend` function behind one `Mutex`, so radio commands never overlap. Publishes `status: StateFlow<RadioStatus>`. |
+| `Antenna.kt` | Are wired earphones plugged in? `changes()` is a `callbackFlow` over `AudioDeviceCallback`. |
+| `PhoneBattery.kt` | Battery percent and charging state, read from the sticky `ACTION_BATTERY_CHANGED` broadcast (no permission needed). |
+
+### `audio/`
+
+| File | Role |
+|---|---|
+| `AacEncoder.kt` | PCM pipe to AAC frames to `LiveBuffer`. Builds the ADTS header. |
+| `LiveBuffer.kt` | The numbered ring buffer described above. One writer, many readers. |
+
+### `service/`: what runs in the background
+
+| File | Role |
+|---|---|
+| `StreamService.kt` | The foreground service (`specialUse`). Thin: shows the notification, holds wake locks while the radio is on, and runs `StreamController` for as long as the service lives. `start(ctx)` and `stop(ctx)` live here. |
+| `StreamController.kt` | **The heart.** `run()` starts everything in a `supervisorScope`: `publishState`, `serve` (HTTP), `encodeWhileConnected`, `followEngine`, `pollRadio`, `Watchdog`. Cancelling `run()` stops it all and turns the radio off. |
+| `StreamState.kt` | One immutable snapshot of everything: running, engine connected, antenna, radio status, radioWanted, audio flowing (`live`), listener count, stations. **The app screen and the web page's `/status` both read this.** |
+| `Watchdog.kt` | Health checks every 20 s (see [below](#the-watchdog)). |
+| `WakeLocks.kt` | `PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_HIGH_PERF` (tag `fmstreamer:radio`), held only while the radio is on, so it works with the screen off. |
+| `StreamNotification.kt` | The ongoing notification, with a Stop action. |
+| `BootReceiver.kt` | On boot or app update, starts the service if `settings.enabled`. |
+
+### `web/`: the HTTP side
+
+| File | Role |
+|---|---|
+| `HttpServer.kt` | A minimal HTTP/1.0 server: `ServerSocket`, one coroutine per connection, answers and closes. Only the request line is parsed (method, path, query). No dependencies. |
+| `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. |
+| `AudioStream.kt` | Writes `LiveBuffer` frames to one listener; counts listeners (`listeners` StateFlow). |
+| `WebAssets.kt` | Serves files from `assets/web/` with a MIME type; caches them; rejects `..`. |
+| `LocalAddresses.kt` | The phone's LAN IPs, shown in the app. |
+
+### `data/`: saved state
+
+| File | Role |
+|---|---|
+| `Settings.kt` | `port` (default 8000), `enabled`, `radioWanted`. SharedPreferences `settings`. |
+| `Stations.kt` | The saved station list, custom names, learned RDS names, current station. SharedPreferences `stations`. Frequency helpers: `normalize`, `fromKhz`, `toKhz`. |
+| `EventLog.kt` | Appends to `files/watchdog.log` (trimmed to 500 lines when big); `recent` StateFlow (last 15) for the app's Log card. |
+
+### `ui/`: the app screen (Jetpack Compose)
+
+| File | Role |
+|---|---|
+| `MainActivity.kt` | One screen of cards. Re-checks device setup on resume. |
+| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status is polled every 2 s while visible) and the actions (start/stop, port, station edits, scan). |
+| `StatusCard.kt` | Big on/off status and listener count. |
+| `SetupCards.kt` | Address + port, Shizuku, device checks (earphones, unrestricted battery, notifications), Log (collapsible). |
+| `StationsCard.kt` | Collapsible station list: rename, reorder ↑↓, remove, add a frequency, scan. |
+| `components/Common.kt` | `Section`, `Hint`, `Check`, `Pill`, `SymbolButton`. |
+
+### `assets/web/`: the web page
+
+| File | Role |
+|---|---|
+| `index.html` | Page structure: header (+ battery), "now playing" card (station, big frequency, song, dial, ⏮ ▶ ⏭), station grid, "Sound not working?" link. |
+| `app.css` | Styles, light/dark via `prefers-color-scheme`. |
+| `app.js` | Player logic, polling, station changes, the dial wiring, battery, Media Session (lock-screen controls). |
+| `dial.js` | `createDial(canvas, {onMove, onSettle})`: the canvas tuning dial. |
+| `manifest.json`, `icon.svg` | So the page can be added to a home screen. |
+
+### Other folders
+
+- `radio-stubs/`: compile-time stand-ins for the hidden radio API (see above).
+- `experiments/direct-fm/`: the original standalone Java tests (`FmCap`, `FmFull`) that were run
+  with `app_process` over adb to discover the Unisoc FM sequence. Not part of the app; kept as
+  reference.
+
+---
+
+## What happens when…
+
+### The service starts (button in the app, boot, or app update)
+
+1. `StreamService.start()` sets `enabled = true`, `radioWanted = true`, and starts the service.
+2. `onCreate` goes foreground and launches `StreamController.run()`.
+3. `run()` takes `runLock` (so an old run's teardown always finishes before a new run), calls
+   `engine.open()`, and launches the six jobs.
+4. When Shizuku gives us the engine, `followEngine` logs "Shizuku engine connected",
+   force-stops the stock FM app, and calls `radio.start()` if `radioWanted`.
+5. `encodeWhileConnected` asks the engine for an `audio()` pipe and encodes it. If the encoder
+   fails, it waits 1 s and starts again on a new pipe.
+
+After a **reboot** the service starts about 25 s after boot, then waits until Shizuku is
+running. With a Shizuku version that starts itself on boot, no one has to touch the phone.
+
+### A browser opens the page and presses Play
+
+1. `GET /` serves `index.html`, and then `/app.css`, `/dial.js`, `/app.js`.
+2. The page polls `GET /status` every 5 s and draws everything from it.
+3. Play: if `radioWanted` is false, the page POSTs `/radio/on` first. Then
+   `audio.src = /stream`.
+4. `/stream` calls `onListener()`, which turns the radio on if it was off, then
+   `AudioStream.send()` writes frames until the browser disconnects.
+
+### Changing station (station button, ⏮ ⏭, or the dial)
+
+See [mark](#station-changes-without-a-gap-mark). The dial calls `onMove` while it's dragged
+(only the display changes), then `onSettle` 600 ms after the user lets go, which POSTs
+`/tune?f=…`. While the tune runs, the page keeps showing the chosen frequency (`dialTarget`),
+not the old one from `/status`.
+
+### Stop on the web page
+
+1. The page stops its own player, then POSTs `/radio/off`.
+2. The server waits up to 3 s for the listener count to drop to 0. Its own player is
+   disconnecting.
+3. If someone else is still listening: `{"ok":false,"others":n}`, and the radio stays on.
+4. Otherwise `radio.turnOff()`: `radioWanted = false`, radio stopped, wake locks released.
+5. Other open pages see `radioWanted: false` in `/status` and stop too.
+
+### Nobody listening
+
+After **5 minutes with no listeners**, the watchdog turns the radio off (`radioWanted = false`).
+The next listener that connects to `/stream` turns it back on.
+
+### Stop in the app (or the notification)
+
+`StreamService.stop()` sets `enabled = false` (so a reboot doesn't restart it) and stops the
+service. The service is destroyed, so the controller's coroutine is cancelled. Its `finally`
+turns the radio off, unbinds the engine, and resets the state. The HTTP port closes at once
+because of `closeOnCancel`.
+
+### Changing the port in the app
+
+`settings.port` is a StateFlow; `serve()` uses `collectLatest`, so the old server is cancelled
+(its socket closed) and a new one starts on the new port, with no service restart.
+
+---
+
+## The web page and its HTTP API
+
+### HTTP API
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/`, `/app.js`, … | Files from `assets/web/` |
+| GET | `/stream[?mark=N]` | Endless `audio/aac` (ADTS). Turns the radio on if it was off. |
+| GET | `/status` | JSON, below |
+| POST | `/tune?f=93.5` | Tune; `{"ok":true,"mark":N}` |
+| POST | `/next`, `/prev` | Next or previous saved station; same answer as `/tune` |
+| POST | `/restart` | Stop and start the radio (the "Sound not working?" link uses it when audio isn't flowing) |
+| POST | `/radio/on` | `{"ok":true}` |
+| POST | `/radio/off` | `{"ok":true}` or `{"ok":false,"others":n}` |
+
+`/status` example:
+
+```json
+{
+  "ok": true,               // engine connected (false = Shizuku not running)
+  "busy": null,
+  "live": true,             // audio frames arrived in the last 5 s
+  "radioOn": true,
+  "radioWanted": true,      // false after Stop or idle-off
+  "antenna": true,          // earphones plugged in
+  "listeners": 1,
+  "battery": {"percent": 68, "charging": false},
+  "frequency": "91.9",
+  "station": "MANGO",       // custom name, else RDS name
+  "song": "…",              // RDS radio text
+  "stations": [{"f": "91.9", "name": "MANGO"}, …]
+}
+```
+
+### Page behaviour worth knowing (`app.js`)
+
+- **Two players.** `audio` is the current `<audio>`; during a station change a second one loads
+  the new station and they swap when it starts playing.
+- **Freeze detection:** if `currentTime` hasn't moved for 12 s, it reconnects.
+- **Messages** at the bottom (`hint()`) explain the state in plain words: antenna unplugged,
+  radio phone needs attention, radio off, and so on.
+- The **dial and station list only show while listening** (`body.listening`).
+- **Media Session**: play, pause and next/previous work from the lock screen or headphones.
+
+### The dial (`dial.js`)
+
+- Values are in tenths of MHz (875 to 1080). 5 px per 0.1 MHz.
+- Ticks: tall every 1 MHz, medium every 0.5, short every 0.1. Labels every 2 MHz. Saved
+  stations get a dot. The red needle is fixed in the middle; the scale moves.
+- Input: drag, tap (jumps that spot to the needle; a move under 6 px counts as a tap), mouse
+  wheel, arrow keys (±0.1), PageUp/PageDown (±1).
+- `show(t)` is ignored while the user is moving it (`active`), so polling doesn't fight the user.
+
+---
+
+## The watchdog
+
+[`Watchdog.kt`](../app/src/main/kotlin/com/example/fmstreamer/service/Watchdog.kt) runs every
+**20 s**. In order:
+
+1. **No engine?** Try to bind again. This covers the engine process dying while Shizuku is still
+   up.
+2. **Radio switched off on purpose** (`radioWanted = false`): do nothing (reset the idle clock).
+3. **No listener for 5 min:** turn the radio off.
+4. **Started less than 20 s ago:** give it time.
+5. **Audio not flowing:** no frame for 5 s, **or** sound level (`rms`) under 30 on 2 checks in a
+   row. Then force-stop the stock FM app (it may have taken the tuner) and restart the radio.
+
+Each check is in a try/catch, so one failure never stops the watchdog. Everything it does is
+written to the log.
+
+---
+
+## Saved data
+
+All in the app's private storage (`/data/data/me.daryl.fmstreamer/`):
+
+| Where | Keys |
+|---|---|
+| `shared_prefs/settings.xml` | `port`, `enabled`, `radioWanted` |
+| `shared_prefs/stations.xml` | `list` (comma-separated frequencies, in display order), `labels` (JSON: custom names), `names` (JSON: learned RDS names), `current` |
+| `files/watchdog.log` | One line per event, with a timestamp |
+
+A station's display name is its custom label, else its learned RDS name, else none (the page
+shows "FM 93.5").
+
+---
+
+## Threading and coroutine rules
+
+The app side is coroutine-based. The rules it follows:
+
+- **Clear owners.** `StreamService.lifecycleScope` owns `StreamController.run()`. `run()` owns
+  every job inside a `supervisorScope`, so one job failing doesn't take the others down.
+  Failures reach a `CoroutineExceptionHandler` that logs "internal error".
+- **Blocking I/O ignores cancellation.** `ServerSocket.accept()`, socket reads and pipe reads
+  don't notice a cancelled coroutine. `closeOnCancel(resource)` closes the resource the moment
+  cancellation happens, which makes the blocked call throw and the coroutine finish. Without
+  it, Stop would leave the port open and the encoder stuck.
+- **Always rethrow `CancellationException`** when catching broad exceptions.
+- **Binder calls go to `Dispatchers.IO`** (`RadioController.io { }`), never the main thread.
+- **One radio command at a time:** `RadioController` holds a `Mutex`.
+- **Runs never overlap:** `AppContainer.runLock` is held by `run()` through its teardown.
+- **State is `StateFlow` everywhere.** The UI collects with `collectAsStateWithLifecycle`.
+
+The engine (`FmEngine`) is different: plain Java threads (`fm-capture`) and `synchronized(lock)`,
+since it's a bare binder service in another process.
+
+---
+
+## Device-specific parts
+
+These are what make it work **on this Unisoc phone**. Another chipset (Qualcomm, MediaTek)
+would need these lines changed. Everything else is generic.
+
+1. **FM audio path:** `android.media.UnisocAudioManager.setDeviceConnectionStateForFM(0x100000, on, "", "")`,
+   called by reflection.
+2. **Audio parameters:** `FM_mute=0`, then `fm_record=1`. Without `fm_record=1` the recording is
+   silent.
+3. **Recording source 1998** (`RADIO_TUNER`).
+4. **Tuner sessions must have audio** (`openTuner(..., withAudio = true, ...)`), a HAL 2.0
+   requirement.
+5. **Scan mutes the chip.** `getDynamicProgramList` makes the HAL mute for its sweep and leave
+   it muted, so `scan()` ends with `stop()` + `start(khz)`. The pipe stays open, so listeners
+   only hear a short gap.
+6. **The stock FM app** (`com.android.fmradio`) grabs the tuner and audio path if opened. The
+   app force-stops it when the engine connects and before each watchdog restart.
+
+The sequence was found by watching the stock FM app (see `experiments/direct-fm/`).
+
+---
+
+## Build, install, debug
+
+```bash
+./gradlew assembleDebug
+```
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Before installing: check nobody is listening (`curl http://<phone-ip>:8000/status` and look at
+`listeners`). Installing restarts the app and the engine (`MY_PACKAGE_REPLACED` starts the
+service again).
+
+Useful commands:
+
+```bash
+adb logcat -s FmEngine AacEncoder EngineConnection HttpServer
+```
+
+```bash
+adb shell run-as me.daryl.fmstreamer tail -50 files/watchdog.log
+```
+
+```bash
+curl -s http://<phone-ip>:8000/status
+```
+
+```bash
+adb shell dumpsys batterystats | grep -A40 "Estimated power use"
+```
+
+The engine logs `capture rms=… khz=… ps=…` every 5 s. `rms` near 0 means silence.
+
+**Measured power use** (Nov 2026): about 42 mAh per hour while streaming (app + engine
+together), under 1% of the battery per hour. With the radio off it's close to zero.
+
+---
+
+## Gotchas learned the hard way
+
+- **The engine runs old code after an update** unless the user-service `version` changes. That's
+  why it's tied to `lastUpdateTime`.
+- **Unbinding with `remove = true` raced a fast restart** and left the app with no engine.
+- **`LiveBuffer.get` used to busy-spin** when the buffer was empty; it now waits on `nextFrame`.
+- **Stop didn't free the port** until `closeOnCancel` closed the `ServerSocket`.
+- **Silence isn't an error.** The recorder keeps producing buffers of zeros when the radio path
+  is gone, so the watchdog checks loudness, not just that frames arrive.
+- **The dial jumped back** to the old frequency after a drag, because the page redrew from a
+  stale `/status` during the tune. `dialTarget` holds the chosen frequency until the tune ends.
+- **Earphones are the antenna.** Unplugging them kills reception. The page warns, and reconnects
+  6 s after they're back.
+- **The battery charge counter on this phone reads `1`,** so battery-stats power numbers are
+  estimates.
