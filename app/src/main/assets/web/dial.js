@@ -1,6 +1,7 @@
 // A horizontal FM tuning scale with a fixed needle in the middle. Drag (or swipe sideways) the
 // scale, click a spot on it, use the arrow keys or the mouse wheel. Values are in tenths of a MHz (875 = 87.5).
-// onMove(tenths) reports every change; onSettle(tenths) fires once the user has stopped moving it.
+// onMove(tenths) reports every change; onSettle(tenths, how) fires once the user has stopped moving
+// it, where how is 'drag' (a finger or mouse drag), 'click', or 'step' (arrow keys, mouse wheel).
 const DIAL_MIN = 875, DIAL_MAX = 1080;
 const PX_PER_TENTH = 5;     // CSS pixels between 0.1 MHz ticks (about 7 MHz across a phone)
 const SETTLE_MS = 600;      // quiet time after the last movement before tuning
@@ -84,7 +85,7 @@ function createDial(canvas, { onMove, onSettle }) {
   }
 
   // the user moved it: tune once they've paused
-  function settleSoon() {
+  function settleSoon(how) {
     active = true;
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
@@ -92,7 +93,7 @@ function createDial(canvas, { onMove, onSettle }) {
       active = false;
       value = Math.round(value);
       draw();
-      onSettle(value);
+      onSettle(value, how);
     }, SETTLE_MS);
   }
 
@@ -124,12 +125,12 @@ function createDial(canvas, { onMove, onSettle }) {
     canvas.classList.remove('dragging');
     if (moved) {
       moveTo(Math.round(value));
-      settleSoon();
+      settleSoon('drag');
     } else if (mouse && e.type === 'pointerup') {
       // a click: bring the clicked spot to the needle
       const rect = canvas.getBoundingClientRect();
       moveTo(Math.round(value + (e.clientX - rect.left - rect.width / 2) / PX_PER_TENTH));
-      settleSoon();
+      settleSoon('click');
     }
   };
   canvas.addEventListener('pointerup', release);
@@ -139,7 +140,7 @@ function createDial(canvas, { onMove, onSettle }) {
     e.preventDefault();
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     moveTo(Math.round(value) + Math.sign(d));
-    settleSoon();
+    settleSoon('step');
   }, { passive: false });
   canvas.addEventListener('keydown', e => {
     if (busy) return;
@@ -147,7 +148,7 @@ function createDial(canvas, { onMove, onSettle }) {
     if (!step) return;
     e.preventDefault();
     moveTo(Math.round(value) + step);
-    settleSoon();
+    settleSoon('step');
   });
   new ResizeObserver(draw).observe(canvas);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);

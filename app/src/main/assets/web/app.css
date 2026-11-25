@@ -26,6 +26,11 @@ h1 img{width:32px;height:32px}
 .dial:focus-visible+.dialhint{color:var(--brand);font-weight:600}
 .freq{font-size:18px;color:var(--muted)}
 .song{font-size:16px;color:var(--muted);margin-top:6px;min-height:1.4em}
+.offstation{margin-top:8px;font-size:16px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px}
+.offstation[hidden]{display:none}
+.back{min-height:44px;padding:0 18px;border:2px solid var(--brand);border-radius:22px;background:var(--soft);color:var(--ink);font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+.back:active{transform:scale(.97)}
+body:not(.listening) .offstation{display:none}
 .controls{display:flex;align-items:center;justify-content:center;gap:clamp(12px,5vw,22px);margin-top:20px}
 .round{border:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;flex-shrink:0;aspect-ratio:1}
 .play{width:clamp(88px,28vw,112px);height:auto;background:var(--brand);color:var(--brand-ink);box-shadow:0 6px 18px rgba(15,118,110,.35)}

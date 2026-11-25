@@ -13,11 +13,14 @@ function makePlayer() {
   return a;
 }
 function stopPlayer(a) { a.pause(); a.removeAttribute('src'); a.load(); }
+// resolves true once the player makes sound, false if it fails or [ms] passes first
 function waitPlaying(a, ms) {
   return new Promise(res => {
-    const t = setTimeout(() => { a.removeEventListener('playing', ok); res(false); }, ms);
-    function ok() { clearTimeout(t); res(true); }
-    a.addEventListener('playing', ok, { once: true });
+    const done = v => { clearTimeout(t); a.removeEventListener('playing', ok); a.removeEventListener('error', bad); res(v); };
+    const ok = () => done(true), bad = () => done(false);
+    const t = setTimeout(bad, ms);
+    a.addEventListener('playing', ok);
+    a.addEventListener('error', bad);
   });
 }
 let audio = makePlayer();
@@ -96,22 +99,33 @@ async function change(path, label, f) {
     hint('Could not change the station. Please try again.', true);
     return;
   }
+  let started = false;
   if (want) {
     // Load the new station from the exact point it started; keep the old one playing until
     // the new sound begins, so the screen and the sound change together.
     const next = makePlayer();
     next.src = '/stream?t=' + Date.now() + (r.mark ? '&mark=' + r.mark : '');
     next.play().catch(() => {});
-    await waitPlaying(next, 20000);
-    const old = audio;
-    audio = next;
-    stopPlayer(old);
-    soundOn(!next.paused);
-    lastTime = 0; stuckSince = Date.now();
+    started = await waitPlaying(next, 20000);
+    if (started) {
+      const old = audio;
+      audio = next;
+      stopPlayer(old);
+      soundOn(true);
+      lastTime = 0; stuckSince = Date.now();
+    } else {
+      stopPlayer(next);
+    }
   }
   changing = null; pendingF = null;
   await refresh();
-  hint(want ? 'Playing' : 'Tap the big button to listen');
+  if (!want) hint('Tap the big button to listen');
+  else if (started) hint('Playing');
+  else {
+    // the radio did tune, but the new sound didn't arrive: say so, and connect again
+    hint('The new station isn\'t coming through yet. Trying again…', false, true);
+    connect();
+  }
 }
 $('next').onclick = () => change('/next', 'the next station');
 $('prev').onclick = () => change('/prev', 'the previous station');
@@ -119,17 +133,36 @@ $('prev').onclick = () => change('/prev', 'the previous station');
 const tenths = f => f ? Math.round(parseFloat(f) * 10) : null;
 const mhz = t => (t / 10).toFixed(1);
 const savedName = f => { const st = status && status.stations.find(x => x.f === f); return st && st.name; };
+const isSaved = f => !!(status && status.stations.some(x => x.f === f));
+// a dragged dial that stops this close (in tenths) to a saved station lands on it
+const SNAP_TENTHS = 3;
+function nearestSaved(t) {
+  let best = null;
+  for (const st of status.stations) {
+    const d = Math.abs(tenths(st.f) - t);
+    if (d <= SNAP_TENTHS && (best === null || d < best.d)) best = { t: tenths(st.f), d };
+  }
+  return best && best.t;
+}
+// the last saved station that was on, for the "Back to …" button after the dial lands between stations
+let lastSavedF = null;
 // where the dial was let go, shown until the radio has actually tuned there (or failed to)
 let dialTarget = null;
+// what the screen shows while the dial is on [t] (before the radio has tuned there)
+function showDialAt(t) {
+  const f = mhz(t);
+  $('bigFreq').textContent = f;
+  const onAir = status && f === status.frequency;
+  $('station').textContent = (onAir ? status.station : savedName(f)) || 'FM';
+  $('song').textContent = onAir ? (status.song || '') : '';
+  $('offstation').hidden = true;
+}
 const dial = createDial($('dial'), {
-  onMove(t) {
-    const f = mhz(t);
-    $('bigFreq').textContent = f;
-    const onAir = status && f === status.frequency;
-    $('station').textContent = (onAir ? status.station : savedName(f)) || 'FM';
-    $('song').textContent = onAir ? (status.song || '') : '';
-  },
-  async onSettle(t) {
+  onMove: showDialAt,
+  async onSettle(t, how) {
+    // a finger can't stop exactly on 93.5: a drag that ends near a saved station goes to it
+    const snap = how === 'drag' && status && nearestSaved(t);
+    if (snap && snap !== t) { t = snap; dial.show(t); showDialAt(t); }
     const f = mhz(t);
     if (!status || f === status.frequency) { render(); return; }
     dialTarget = f;
@@ -138,6 +171,9 @@ const dial = createDial($('dial'), {
     render();
   },
 });
+$('back').onclick = () => {
+  if (lastSavedF) change('/tune?f=' + encodeURIComponent(lastSavedF), savedName(lastSavedF) || 'FM ' + lastSavedF, lastSavedF);
+};
 $('fix').onclick = async () => {
   hint('Fixing the sound…', false, true);
   if (status && !status.live) await post('/restart');
@@ -174,6 +210,12 @@ function render() {
     $('song').textContent = pending ? '' : (s.song || '');
     dial.show(tenths(f));
   }
+  // between saved stations (usually just hiss): offer the way back to the last real one
+  if (s.frequency && isSaved(s.frequency)) lastSavedF = s.frequency;
+  else if (!lastSavedF && s.stations.length) lastSavedF = s.stations[0].f;
+  const off = !changing && !dial.active && s.frequency && !isSaved(s.frequency) && lastSavedF;
+  $('offstation').hidden = !off;
+  if (off) $('back').textContent = 'Back to ' + (savedName(lastSavedF) || 'FM ' + lastSavedF);
   dial.setMarks(s.stations.map(x => tenths(x.f)));
   dial.setBusy(!!changing);
   document.title = (s.station || 'Radio') + (s.frequency ? ' · ' + s.frequency : '');
