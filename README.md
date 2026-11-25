@@ -7,7 +7,11 @@ The phone tunes the FM radio, records it, and serves a simple web page. Open the
 phone or computer, press play, and hear the radio. The page also lets you change station, tune
 with a dial, and turn the radio off.
 
-<p align="center"><img src="docs/images/web-page.png" alt="The web page: station name, a big 91.9 MHz, a tuning dial, play controls and a grid of stations" width="320"></p>
+<p align="center">
+  <img src="docs/images/web-page-light.png" alt="The web page in light mode: station name, a big 91.9 MHz, a tuning dial, play controls and a grid of stations" width="300">
+  &nbsp;
+  <img src="docs/images/web-page-dark.png" alt="The same page in dark mode" width="300">
+</p>
 
 ## Features
 
@@ -15,8 +19,13 @@ with a dial, and turn the radio off.
   lock-screen controls.
 - **Station list.** Scan for stations or add them by frequency, then rename and reorder them in
   the app. Station names and song titles come from RDS when the station sends them.
-- **Tuning dial.** Drag, tap, scroll or use the arrow keys to pick any frequency.
-- **Gap-free station changes.** The old station keeps playing until the new one starts.
+- **Tuning dial.** Slide it sideways, or use the mouse or arrow keys, to pick any frequency. It
+  lands on a saved station when you stop close to one, ignores page scrolls and stray taps, and
+  offers a one-tap way back if you end up between stations.
+- **Gap-free station changes.** The old station keeps playing until the new one starts, and
+  the page only says "Playing" once there is sound.
+- **Made for non-technical listeners.** One big button, plain-language status messages, large
+  touch targets that stay round on small screens, light and dark themes.
 - **Looks after itself.**
   - Restarts the radio if the sound stops.
   - Turns the radio off after 5 minutes with nobody listening, and back on when someone

@@ -156,6 +156,9 @@ the buffer:
    player exactly at frame N.
 4. The old player keeps playing until the new one fires `playing`, then the page swaps them.
    Sound and screen change together.
+5. If the new player errors or hasn't started within 20 s, the page drops it, says "The new
+   station isn't coming through yet. Trying again…" and reconnects. It never says "Playing"
+   before sound has started.
 
 ---
 
@@ -232,7 +235,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `index.html` | Page structure: header (+ battery), "now playing" card (station, big frequency, song, dial, ⏮ ▶ ⏭), station grid, "Sound not working?" link. |
+| `index.html` | Page structure: header (+ battery), "now playing" card (station, big frequency, song, "No saved station here / Back to …", dial, ⏮ ▶ ⏭), station grid, "Sound not working?" link. |
 | `app.css` | Styles, light/dark via `prefers-color-scheme`. |
 | `app.js` | Player logic, polling, station changes, the dial wiring, battery, Media Session (lock-screen controls). |
 | `dial.js` | `createDial(canvas, {onMove, onSettle})`: the canvas tuning dial. |
@@ -274,10 +277,16 @@ running. With a Shizuku version that starts itself on boot, no one has to touch 
 
 ### Changing station (station button, ⏮ ⏭, or the dial)
 
-See [mark](#station-changes-without-a-gap-mark). The dial calls `onMove` while it's dragged
-(only the display changes), then `onSettle` 600 ms after the user lets go, which POSTs
-`/tune?f=…`. While the tune runs, the page keeps showing the chosen frequency (`dialTarget`),
-not the old one from `/status`.
+See [mark](#station-changes-without-a-gap-mark).
+
+- **Station card:** the tapped card shows "Tuning…" with a spinner (`pendingF`) while the change
+  runs; the other cards fade and the old one drops its highlight.
+- **Dial:** it calls `onMove` while it's dragged (only the display changes), then `onSettle`
+  600 ms after the user lets go, which POSTs `/tune?f=…`. A drag that stops within 0.3 MHz of a
+  saved station lands on that station. While the tune runs, the page keeps showing the chosen
+  frequency (`dialTarget`), not the old one from `/status`.
+- **Between saved stations:** the page shows "No saved station here" and a **Back to <last
+  station>** button (`lastSavedF`), since an unsaved frequency is usually just hiss.
 
 ### Stop on the web page
 
@@ -346,6 +355,9 @@ because of `closeOnCancel`.
 - **Two players.** `audio` is the current `<audio>`; during a station change a second one loads
   the new station and they swap when it starts playing.
 - **Freeze detection:** if `currentTime` hasn't moved for 12 s, it reconnects.
+- **"· playing" means sound.** The station card's "playing" mark follows the real player events
+  (`body.playing`, set on `playing`, cleared on `waiting`, `stalled`, `pause`, `error`), not
+  just the station that's tuned.
 - **Messages** at the bottom (`hint()`) explain the state in plain words: antenna unplugged,
   radio phone needs attention, radio off, and so on.
 - The **dial and station list only show while listening** (`body.listening`).
@@ -356,8 +368,12 @@ because of `closeOnCancel`.
 - Values are in tenths of MHz (875 to 1080). 5 px per 0.1 MHz.
 - Ticks: tall every 1 MHz, medium every 0.5, short every 0.1. Labels every 2 MHz. Saved
   stations get a dot. The red needle is fixed in the middle; the scale moves.
-- Input: drag, tap (jumps that spot to the needle; a move under 6 px counts as a tap), mouse
-  wheel, arrow keys (±0.1), PageUp/PageDown (±1).
+- Input: drag sideways, mouse click (jumps the clicked spot to the needle), mouse wheel, arrow
+  keys (±0.1), PageUp/PageDown (±1). `onSettle(tenths, how)` says which: `drag`, `click` or
+  `step`. Only a `drag` snaps to a nearby saved station, so keys and the wheel can still fine-tune.
+- **Built not to change station by accident** (the parents scroll past it on phones):
+  `touch-action: pan-y` lets vertical scrolls through; a drag only starts after the pointer has
+  moved 8 px more sideways than up or down; a finger tap does nothing.
 - `show(t)` is ignored while the user is moving it (`active`), so polling doesn't fight the user.
 
 ---
@@ -489,6 +505,12 @@ together), under 1% of the battery per hour. With the radio off it's close to ze
   is gone, so the watchdog checks loudness, not just that frames arrive.
 - **The dial jumped back** to the old frequency after a drag, because the page redrew from a
   stale `/status` during the tune. `dialTarget` holds the chosen frequency until the tune ends.
+- **The dial changed station when people scrolled past it** (`touch-action: none` plus
+  tap-to-tune). Now scrolls pass through and only a sideways drag tunes.
+- **The page said "Playing" after a failed station change,** because it swapped players without
+  checking that the new one had started. `waitPlaying` now reports failure.
+- **The play button squashed into an oval** at 320 px wide (Android's large display size).
+  The round buttons don't shrink, and are sized with `clamp()`.
 - **Earphones are the antenna.** Unplugging them kills reception. The page warns, and reconnects
   6 s after they're back.
 - **The battery charge counter on this phone reads `1`,** so battery-stats power numbers are
