@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.example.fmstreamer.audio.LiveBuffer
 import com.example.fmstreamer.data.EventLog
+import com.example.fmstreamer.data.ListenLog
 import com.example.fmstreamer.data.Settings
 import com.example.fmstreamer.data.Stations
 import com.example.fmstreamer.radio.Antenna
@@ -21,6 +22,7 @@ class AppContainer(context: Context) {
   val settings = Settings(context)
   val stations = Stations(context)
   val log = EventLog(context)
+  val listens = ListenLog(context)
   val antenna = Antenna(context)
   val battery = PhoneBattery(context)
   val engine = EngineConnection(context)

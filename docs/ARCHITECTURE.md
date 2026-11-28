@@ -195,7 +195,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 | File | Role |
 |---|---|
 | `StreamService.kt` | The foreground service (`specialUse`). Thin: shows the notification, holds wake locks while the radio is on, and runs `StreamController` for as long as the service lives. `start(ctx)` and `stop(ctx)` live here. |
-| `StreamController.kt` | **The heart.** `run()` starts everything in a `supervisorScope`: `publishState`, `serve` (HTTP), `encodeWhileConnected`, `followEngine`, `pollRadio`, `Watchdog`. Cancelling `run()` stops it all and turns the radio off. |
+| `StreamController.kt` | **The heart.** `run()` starts everything in a `supervisorScope`: `publishState`, `serve` (HTTP), `encodeWhileConnected`, `followEngine`, `pollRadio`, `logListens`, `Watchdog`. Cancelling `run()` stops it all, turns the radio off and ends every open listen in the history. |
 | `StreamState.kt` | One immutable snapshot of everything: running, engine connected, antenna, radio status, radioWanted, audio flowing (`live`), listener count, stations. **The app screen and the web page's `/status` both read this.** |
 | `Watchdog.kt` | Health checks every 20 s (see [below](#the-watchdog)). |
 | `WakeLocks.kt` | `PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_HIGH_PERF` (tag `fmstreamer:radio`), held only while the radio is on, so it works with the screen off. |
@@ -206,9 +206,10 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `HttpServer.kt` | A minimal HTTP/1.0 server: `ServerSocket`, one coroutine per connection, answers and closes. Only the request line is parsed (method, path, query). No dependencies. |
+| `HttpServer.kt` | A minimal HTTP/1.0 server: `ServerSocket`, one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased, at most 64) and the sender's IP (`Request.client`). No dependencies. |
 | `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. |
 | `AudioStream.kt` | Writes `LiveBuffer` frames to one listener; counts listeners (`listeners` StateFlow). |
+| `DeviceName.kt` | `deviceName(userAgent)`: a short device name such as "Android · Chrome" or "iPhone · Safari" for the listening history. |
 | `WebAssets.kt` | Serves files from `assets/web/` with a MIME type; caches them; rejects `..`. |
 | `LocalAddresses.kt` | The phone's LAN IPs, shown in the app. |
 
@@ -219,6 +220,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 | `Settings.kt` | `port` (default 8000), `enabled`, `radioWanted`. SharedPreferences `settings`. |
 | `Stations.kt` | The saved station list, custom names, learned RDS names, current station. SharedPreferences `stations`. Frequency helpers: `normalize`, `fromKhz`, `toKhz`. |
 | `EventLog.kt` | Appends to `files/watchdog.log` (trimmed to 500 lines when big); `recent` StateFlow (last 15) for the app's Log card. |
+| `ListenLog.kt` | The listening history: who listened (IP + device), when, for how long, which stations. `files/listens.jsonl`, last 30 days. See [Listening history](#listening-history). |
 
 ### `ui/`: the app screen (Jetpack Compose)
 
@@ -227,6 +229,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 | `MainActivity.kt` | One screen of cards. Re-checks device setup on resume. |
 | `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status is polled every 2 s while visible) and the actions (start/stop, port, station edits, scan). |
 | `StatusCard.kt` | Big on/off status and listener count. |
+| `ListeningCard.kt` | Collapsible listening history: when, how long, device, IP and stations for each listen (newest 30). |
 | `SetupCards.kt` | Address + port, Shizuku, device checks (earphones, unrestricted battery, notifications), Log (collapsible). |
 | `StationsCard.kt` | Collapsible station list: rename, reorder ↑↓, remove, add a frequency, scan. |
 | `components/Common.kt` | `Section`, `Hint`, `Check`, `Pill`, `SymbolButton`. |
@@ -273,7 +276,27 @@ running. With a Shizuku version that starts itself on boot, no one has to touch 
 3. Play: if `radioWanted` is false, the page POSTs `/radio/on` first. Then
    `audio.src = /stream`.
 4. `/stream` calls `onListener()`, which turns the radio on if it was off, then
-   `AudioStream.send()` writes frames until the browser disconnects.
+   `AudioStream.send()` writes frames until the browser disconnects. Around the send,
+   `ListenLog.connected()` / `disconnected()` record the listen (see below).
+
+### Listening history
+
+`ListenLog` turns audio connections into listens:
+
+- A **device** is the pair (IP address, device name from the User-Agent). Behind a proxy on the
+  phone itself (a connection from `127.0.0.1`, such as Tailscale Serve), the IP comes from
+  `X-Forwarded-For`.
+- The page opens a new `/stream` on every station change and reconnect, so a listen stays open
+  while its device has at least one connection, and ends **60 s** after its last one closes.
+  `StreamController.logListens()` checks every 10 s and tells the log which station is on air;
+  each open listen collects the stations it heard.
+- Listens under 10 s (a browser probing the stream, a page opened and closed) are dropped.
+- Finished listens are appended to `files/listens.jsonl`; entries older than 30 days are removed.
+- What a browser can't tell us: Chrome on Android always sends "Android 10; K", so the real
+  Android version and phone model are unknown (shown as "Android · Chrome"). MAC addresses and
+  Wi-Fi device names aren't readable by apps on Android 10+; the router's client list has them.
+  Two devices with the same browser behind one IP (for example through Tailscale Funnel) count
+  as one.
 
 ### Changing station (station button, ⏮ ⏭, or the dial)
 
@@ -405,6 +428,7 @@ All in the app's private storage (`/data/data/me.daryl.fmstreamer/`):
 | `shared_prefs/settings.xml` | `port`, `enabled`, `radioWanted` |
 | `shared_prefs/stations.xml` | `list` (comma-separated frequencies, in display order), `labels` (JSON: custom names), `names` (JSON: learned RDS names), `current` |
 | `files/watchdog.log` | One line per event, with a timestamp |
+| `files/listens.jsonl` | Listening history, one JSON object per listen: `start`, `end` (epoch ms), `device`, `address`, `stations` |
 
 A station's display name is its custom label, else its learned RDS name, else none (the page
 shows "FM 93.5").
@@ -477,6 +501,10 @@ adb logcat -s FmEngine AacEncoder EngineConnection HttpServer
 
 ```bash
 adb shell run-as me.daryl.fmstreamer tail -50 files/watchdog.log
+```
+
+```bash
+adb shell run-as me.daryl.fmstreamer cat files/listens.jsonl
 ```
 
 ```bash

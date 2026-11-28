@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     val earphones by viewModel.earphones.collectAsStateWithLifecycle()
     val scan by viewModel.scan.collectAsStateWithLifecycle()
     val log by viewModel.log.collectAsStateWithLifecycle()
+    val listens by viewModel.listens.collectAsStateWithLifecycle()
     val port by viewModel.port.collectAsStateWithLifecycle()
 
     // battery and notification settings change outside the app: re-check on every return
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
         canScan = stream.running && stream.engineConnected,
         actions = stationActions,
       )
+      ListeningCard(listens)
       LogCard(log)
     }
   }

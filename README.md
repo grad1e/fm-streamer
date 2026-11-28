@@ -34,6 +34,9 @@ with a dial, and turn the radio off.
 - **Works with the screen off.** Holds a wake lock only while the radio is on (about 42 mAh per
   hour while streaming on the test phone).
 - **Shows the phone's battery** on the web page, so someone notices before it runs flat.
+- **Listening history** in the app: when each listen started, how long it lasted, the device
+  (such as "iPhone · Safari"), its IP address and the stations heard. Kept on the phone for 30
+  days.
 
 ## Requirements
 

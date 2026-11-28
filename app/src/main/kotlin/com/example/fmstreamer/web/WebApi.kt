@@ -1,5 +1,6 @@
 package com.example.fmstreamer.web
 
+import com.example.fmstreamer.data.ListenLog
 import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.RadioController
 import com.example.fmstreamer.service.StreamState
@@ -22,6 +23,7 @@ class WebApi(
   private val audio: AudioStream,
   private val radio: RadioController,
   private val battery: PhoneBattery,
+  private val listens: ListenLog,
   private val state: StateFlow<StreamState>,
   /** A player connected: turn the radio on if it was off. */
   private val onListener: suspend () -> Unit,
@@ -29,7 +31,12 @@ class WebApi(
   suspend fun route(req: Request): Response = when {
     req.path == "/stream" -> Response.Stream("audio/aac") { out ->
       onListener()
-      audio.send(out, req.query["mark"]?.toLongOrNull())
+      val key = listens.connected(clientAddress(req), deviceName(req.headers["user-agent"]))
+      try {
+        audio.send(out, req.query["mark"]?.toLongOrNull())
+      } finally {
+        listens.disconnected(key)
+      }
     }
     req.path == "/status" -> Response.json(statusJson(state.value))
     req.method == "POST" -> post(req) ?: Response.notFound
@@ -53,6 +60,13 @@ class WebApi(
     if (others > 0) return Response.json("""{"ok":false,"others":$others}""")
     radio.turnOff("from the web page")
     return ok(true)
+  }
+
+  /** The listener's IP. Behind a proxy on the phone itself (such as Tailscale Serve), the one it forwards. */
+  private fun clientAddress(req: Request): String {
+    val direct = req.client.removePrefix("::ffff:")
+    val forwarded = req.headers["x-forwarded-for"]?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
+    return if (forwarded != null && (direct == "127.0.0.1" || direct == "::1")) forwarded else direct
   }
 
   private fun ok(b: Boolean) = Response.json("""{"ok":$b}""")

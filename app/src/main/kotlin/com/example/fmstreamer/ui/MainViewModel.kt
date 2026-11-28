@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.fmstreamer.appContainer
+import com.example.fmstreamer.data.Listen
 import com.example.fmstreamer.data.Station
 import com.example.fmstreamer.radio.FoundStation
 import com.example.fmstreamer.radio.ShizukuStatus
@@ -31,6 +32,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val stream: StateFlow<StreamState> = app.state
   val stations: StateFlow<List<Station>> = app.stations.all
   val log: StateFlow<List<String>> = app.log.recent
+  val listens: StateFlow<List<Listen>> = app.listens.all
   val port: StateFlow<Int> = app.settings.port
 
   /** Shizuku has no change callbacks for install/start, so check it every couple of seconds. */

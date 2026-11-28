@@ -13,8 +13,17 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 
-/** A parsed request line: only what this app's routes need (no headers or body). */
-data class Request(val method: String, val path: String, val query: Map<String, String>)
+/**
+ * A parsed request: the request line, the headers (names lower-cased) and who sent it. No body.
+ * [client] is the sender's IP address.
+ */
+data class Request(
+  val method: String,
+  val path: String,
+  val query: Map<String, String>,
+  val headers: Map<String, String> = emptyMap(),
+  val client: String = "",
+)
 
 sealed interface Response {
   class Body(val type: String, val bytes: ByteArray, val status: String = "200 OK") : Response
@@ -82,13 +91,20 @@ class HttpServer(private val port: Int, private val route: suspend (Request) -> 
   private fun parse(socket: Socket): Request? {
     val reader = socket.getInputStream().bufferedReader()
     val requestLine = reader.readLine() ?: return null
-    while (reader.readLine()?.isNotEmpty() == true) Unit // headers aren't needed
+    val headers = mutableMapOf<String, String>()
+    while (true) {
+      val line = reader.readLine()
+      if (line.isNullOrEmpty() || headers.size >= MAX_HEADERS) break
+      val colon = line.indexOf(':')
+      if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
+    }
     val parts = requestLine.split(" ")
     val target = parts.getOrElse(1) { "/" }
     val query = target.substringAfter('?', "").split('&').filter { '=' in it }.associate {
       URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
     }
-    return Request(parts.getOrElse(0) { "GET" }, target.substringBefore('?'), query)
+    val client = socket.inetAddress?.hostAddress.orEmpty()
+    return Request(parts.getOrElse(0) { "GET" }, target.substringBefore('?'), query, headers, client)
   }
 
   private fun header(status: String, type: String, length: Int) =
@@ -97,5 +113,6 @@ class HttpServer(private val port: Int, private val route: suspend (Request) -> 
 
   private companion object {
     const val TAG = "HttpServer"
+    const val MAX_HEADERS = 64
   }
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
@@ -37,11 +38,13 @@ class StreamController(private val app: AppContainer) {
         launch { encodeWhileConnected() }
         launch { followEngine() }
         launch { pollRadio() }
+        launch { logListens() }
         launch { Watchdog(app.engine, radio, app.audio, app.live, app.settings, log).run() }
         awaitCancellation()
       }
     } finally {
       withContext(NonCancellable) { radio.stop() }
+      app.listens.closeIdle(all = true)
       app.engine.close()
       app.state.value = StreamState(running = false, stations = app.stations.all.value)
     }
@@ -49,7 +52,7 @@ class StreamController(private val app: AppContainer) {
 
   /** Serves the page and stream, moving to a new port whenever it's changed. */
   private suspend fun serve() {
-    val api = WebApi(app.webAssets, app.audio, radio, app.battery, app.state, ::onListener)
+    val api = WebApi(app.webAssets, app.audio, radio, app.battery, app.listens, app.state, ::onListener)
     app.settings.port.collectLatest { port ->
       try {
         HttpServer(port, api::route).serve()
@@ -106,6 +109,19 @@ class StreamController(private val app: AppContainer) {
     }
   }
 
+  /** Tells the listening history which station is on air, and ends listens whose device has gone. */
+  private suspend fun logListens() = coroutineScope {
+    launch {
+      app.state.map { s -> s.radio.frequency?.takeIf { s.radio.on }?.let { f -> s.stationName?.let { "$it ($f)" } ?: "$f FM" } }
+        .distinctUntilChanged()
+        .collect(app.listens::stationChanged)
+    }
+    while (true) {
+      delay(LISTENS_SWEEP_MS)
+      app.listens.closeIdle()
+    }
+  }
+
   /** Keeps the station name and song current for the page and the app. */
   private suspend fun pollRadio() {
     while (true) {
@@ -143,5 +159,6 @@ class StreamController(private val app: AppContainer) {
     const val BITRATE = 128_000
     private const val POLL_MS = 2_000L
     private const val ENCODER_RETRY_MS = 1_000L
+    private const val LISTENS_SWEEP_MS = 10_000L
   }
 }
