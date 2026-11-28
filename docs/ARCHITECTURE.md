@@ -228,7 +228,8 @@ The screen is designed as a wall calendar (see `PRODUCT.md` and the direction co
 `.impeccable/surfaces/`): one huge numeral for the frequency, hairline regions instead of cards,
 and the listening history as a month grid. Problems lead: a failed check moves to the top of Home
 with its fix, and Home's tab carries a red badge on every page. The frame pads for the keyboard
-(so text fields stay above it) and, in landscape, for side nav bars and cutouts, holding pages to
+(so text fields stay above it; the activity uses `adjustResize` so the system doesn't also pan
+the window) and, in landscape, for side nav bars and cutouts, holding pages to
 640dp wide. Typing in progress and the open checks list are saveable, so they survive switching
 pages and rotating.
 

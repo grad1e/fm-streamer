@@ -20,7 +20,10 @@
 
         <activity
             android:name=".ui.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- adjustResize: the keyboard comes to Compose as insets (AppFrame pads for it);
+                 the default pans the whole window up and pushes the top bar under the status bar. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
