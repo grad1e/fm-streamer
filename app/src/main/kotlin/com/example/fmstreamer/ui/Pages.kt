@@ -7,14 +7,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -70,6 +70,7 @@ enum class Page(val label: String, val title: String, val icon: ImageVector) {
  * sheet's head), the page itself, and the bottom navigation bar. System Back from any other page
  * returns Home. A problem shows as a badge on Home, so it's visible from every page.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppFrame(
   page: Page,
@@ -82,9 +83,10 @@ fun AppFrame(
 ) {
   BackHandler(enabled = page != Page.HOME) { onPage(Page.HOME) }
   val pages = rememberSaveableStateHolder() // keeps each page's scroll position
-  // The keyboard: pad the frame by its height (minus the nav bar, which NavigationBar already
-  // pads), so a focused field scrolls into view above it instead of sitting under it.
-  Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars))) {
+  // The keyboard: the frame ends at its top edge, so a focused field scrolls into view above it,
+  // and the bottom bar steps aside while it's open (it would only take room from the field).
+  val keyboard = WindowInsets.isImeVisible
+  Column(modifier.fillMaxSize().imePadding()) {
     PageTopBar(page.title, now)
     // Pages switch instantly: a cross-fade keeps two pages composed and drawn for every frame
     // of the fade, which stutters on this phone.
@@ -101,8 +103,10 @@ fun AppFrame(
         }
       }
     }
-    Rule()
-    PageBar(page, onPage, problems, listeningNow)
+    if (!keyboard) {
+      Rule()
+      PageBar(page, onPage, problems, listeningNow)
+    }
   }
 }
 
