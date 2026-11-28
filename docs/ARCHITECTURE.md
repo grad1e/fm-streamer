@@ -226,12 +226,13 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 The screen is designed as a wall calendar (see `PRODUCT.md` and the direction contract in
 `.impeccable/surfaces/`): one huge numeral for the frequency, hairline regions instead of cards,
-and the listening history as a month grid. Problems lead: a failed check moves above everything
-with its fix, and the rest dims.
+and the listening history as a month grid. Problems lead: a failed check moves to the top of Home
+with its fix, and Home's tab carries a red badge on every page.
 
 | File | Role |
 |---|---|
-| `MainActivity.kt` | One scrolling column: top bar (name + date), problems, status leaf, checks, listening, stations, web page, log. Re-checks device setup on resume. |
+| `MainActivity.kt` | Collects the state and shows the current page in `AppFrame`. Re-checks device setup on resume. |
+| `Pages.kt` | `Page` (Home, Listening, Stations, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the four pages. Home holds problems, the status leaf and the checks line. |
 | `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery and a clock every 30 s while visible) and the actions (start/stop, port, station edits, scan). |
 | `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. |
 | `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (URL, change port), `LogSection` (newest first). |

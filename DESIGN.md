@@ -262,11 +262,13 @@ A printed-calendar palette: paper and ink do almost all the work, with two festi
 
 Units are Android dp (spacing, size) and sp (type); 1dp equals 1px at the baseline density.
 
-One vertically scrolling column, edge to edge, inside the safe-drawing insets. Every region uses the same 20dp side gutter (`Gutter`), so text aligns down the whole screen and rules run full-bleed. Order, top to bottom: top bar (64dp: app name left, today's date right), problems band (only when a check fails), the leaf, the checks line, the listening month, stations, web page, log, then 24dp of trailing space.
+Four pages on a Material bottom navigation bar: Home, Listening, Stations, Setup. Every page shares one frame: a 64dp top bar (the page name left, today's date right, in the status-bar inset), a hairline, the page as its own scrolling column with 24dp of trailing space, a hairline, and the navigation bar on paper (no tonal elevation). The selected item's indicator is saffron with on-saffron icon; unselected items are ink-soft. Home's item carries a red count badge while any check fails, so a problem is visible from every page; Listening's carries a saffron count while someone listens. System Back from any page returns to Home; each page keeps its own scroll position. Pages change with a short fade (180ms in, 90ms out), cut instantly when system animations are off.
+
+Home: problems band (only when a check fails), the leaf, the checks line. Listening: the month grid (titled with its months) and the selected day's listens. Stations: the saved-station editor, always open. Setup: the web page address and port, then recent events. Every region uses the same 20dp side gutter (`Gutter`), so text aligns down each page and rules run full-bleed.
 
 Inside the leaf: 20dp top and bottom padding, 12dp from chip row to numeral, 18dp steps between the numeral block, the facts and the Start/Stop button. The facts are three equal columns with 12dp gaps under their own hairline.
 
-A folding region has a title row at least 56dp tall; its content sits 16dp above the closing rule with 12dp between items. Check rows and buttons keep a 48dp minimum touch height; month-grid cells are at least 52dp tall and one seventh of the width. Checks, stations and log start folded; the listening month starts open, and its top reaches into the first viewport on a phone.
+A folding region has a title row at least 56dp tall; its content sits 16dp above the closing rule with 12dp between items. Check rows and buttons keep a 48dp minimum touch height; month-grid cells are at least 52dp tall and one seventh of the width. Only the checks line folds (closed by default); the other regions are always open on their own pages.
 
 There are no breakpoints: the screen is a single phone column, and large text is absorbed by the numeral's auto-size and the wrapping rows.
 

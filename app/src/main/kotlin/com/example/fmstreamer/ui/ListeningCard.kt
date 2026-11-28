@@ -74,7 +74,7 @@ fun ListeningSection(listens: List<Listen>, now: Long, modifier: Modifier = Modi
   val last = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
   val first = last.minusDays(34)
   val months = listOf(first, today).map { it.format(DateTimeFormatter.ofPattern("MMM")) }.distinct().joinToString(" – ")
-  Section("Listening · $months", modifier, badge = "last 30 days") {
+  Section(months, modifier, badge = "last 30 days") {
     MonthGrid(today, days, LocalDate.ofEpochDay(selected), onSelect = { selected = it.toEpochDay() })
     DayListens(LocalDate.ofEpochDay(selected), today, listens, now)
   }

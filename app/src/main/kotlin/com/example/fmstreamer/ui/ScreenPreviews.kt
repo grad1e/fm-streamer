@@ -56,22 +56,28 @@ private val noStationActions = object : StationActions {
 }
 
 @Composable
-private fun PreviewScreen(state: StreamState, shizuku: ShizukuStatus, device: DeviceChecks, battery: PhoneBattery.Reading?) {
+private fun PreviewScreen(
+  state: StreamState,
+  shizuku: ShizukuStatus,
+  device: DeviceChecks,
+  battery: PhoneBattery.Reading?,
+  page: Page = Page.HOME,
+) {
   FMStreamerTheme {
     val checks = healthChecks(shizuku, device, noActions)
-    val problems = checks.filter { !it.ok }
-    Surface(color = MaterialTheme.colorScheme.background) { Column {
-      PreviewTopBar(previewNow)
-      ProblemsBlock(problems)
-      Column {
-        StatusLeaf(state, problemShown = problems.isNotEmpty(), listenedTodayMs = listenedToday(previewListens, previewNow), battery = battery, onStart = {}, onStop = {})
-        ChecksSection(checks)
-        ListeningSection(previewListens, previewNow)
-        StationsCard(previewStations, ScanState.Idle, canScan = true, actions = noStationActions)
-        AddressSection(listOf("192.168.1.20"), 8000, onPortChange = {})
-        LogSection(listOf("2026-11-28T17:23:10 a listener connected", "2026-11-28T17:22:58 Shizuku engine connected"))
+    Surface(color = MaterialTheme.colorScheme.background) {
+      AppFrame(page, onPage = {}, problems = checks.count { !it.ok }, listeningNow = state.listeners, now = previewNow) { shown ->
+        when (shown) {
+          Page.HOME -> HomePage(state, checks, previewListens, previewNow, battery, onStart = {}, onStop = {})
+          Page.LISTENING -> ListeningPage(previewListens, previewNow)
+          Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, canScan = true, actions = noStationActions)
+          Page.SETUP -> SetupPage(
+            listOf("192.168.1.20"), 8000, onPortChange = {},
+            log = listOf("2026-11-28T17:22:58 Shizuku engine connected", "2026-11-28T17:23:10 a listener connected"),
+          )
+        }
       }
-    } }
+    }
   }
 }
 
@@ -82,15 +88,15 @@ private val onAir = StreamState(
 )
 private val allGood = DeviceChecks(earphones = true, battery = true, notifications = true)
 
-@Preview(name = "On air", widthDp = 390, heightDp = 1500, showBackground = true)
+@Preview(name = "Home", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
-private fun OnAirPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(66, charging = true))
+private fun HomePreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(66, charging = true))
 
-@Preview(name = "On air, dark", widthDp = 390, heightDp = 1500, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Preview(name = "Home, dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
-private fun OnAirDarkPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(66, charging = true))
+private fun HomeDarkPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(66, charging = true))
 
-@Preview(name = "Problem", widthDp = 390, heightDp = 900, showBackground = true)
+@Preview(name = "Home, problem", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun ProblemPreview() = PreviewScreen(
   StreamState(running = true, engineConnected = false, antenna = false, stations = previewStations, radio = RadioStatus(frequency = "91.9")),
@@ -99,6 +105,18 @@ private fun ProblemPreview() = PreviewScreen(
   PhoneBattery.Reading(14, charging = false),
 )
 
-@Preview(name = "Stopped, large text", widthDp = 390, heightDp = 1900, fontScale = 1.3f, showBackground = true)
+@Preview(name = "Home, stopped, large text", widthDp = 390, heightDp = 844, fontScale = 1.3f, showBackground = true)
 @Composable
 private fun StoppedLargePreview() = PreviewScreen(StreamState(stations = previewStations), ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(80, charging = false))
+
+@Preview(name = "Listening", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun ListeningPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.LISTENING)
+
+@Preview(name = "Stations", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun StationsPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.STATIONS)
+
+@Preview(name = "Setup, dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun SetupDarkPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.SETUP)

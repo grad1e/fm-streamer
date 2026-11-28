@@ -48,9 +48,8 @@ fun StationsCard(
   actions: StationActions,
   modifier: Modifier = Modifier,
 ) {
-  var open by remember { mutableStateOf(false) }
   var editing by remember { mutableStateOf<String?>(null) }
-  Section("Stations", modifier, badge = "${stations.size}", expanded = open, onToggle = { open = !open }) {
+  Section("Saved stations", modifier, badge = "${stations.size}") {
     if (stations.isEmpty()) Hint("No stations yet")
     stations.forEachIndexed { i, s ->
       if (editing == s.f) {

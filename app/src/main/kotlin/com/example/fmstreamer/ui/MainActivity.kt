@@ -28,6 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -53,22 +55,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.fmstreamer.radio.EngineConnection
 import com.example.fmstreamer.ui.theme.FMStreamerTheme
 import com.example.fmstreamer.web.localAddresses
-
-/** The app name and today's date, like the head of a calendar sheet. */
-@Composable
-internal fun PreviewTopBar(now: Long) = TopBar(now)
-
-@Composable
-private fun TopBar(now: Long) {
-  val date = remember(now / 60_000) {
-    Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM"))
-  }
-  Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
-    Text("FM Streamer", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-    Text(date, style = TextStyle(fontFamily = Numerals, fontWeight = FontWeight.Medium, fontSize = 20.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-  }
-  Rule()
-}
 
 class MainActivity : ComponentActivity() {
   private val viewModel: MainViewModel by viewModels()
@@ -109,26 +95,14 @@ class MainActivity : ComponentActivity() {
     val checks = healthChecks(shizuku, device, healthActions)
     val problems = checks.filter { !it.ok }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding()) {
-      TopBar(now)
-      ProblemsBlock(problems)
-      // a problem leads with its fix; the leaf steps back (muted ink, not transparency)
-      Column {
-        StatusLeaf(
-          stream,
-          problemShown = problems.isNotEmpty(),
-          listenedTodayMs = listenedToday(listens, now),
-          battery = battery,
-          onStart = viewModel::startStreaming,
-          onStop = viewModel::stopStreaming,
-        )
-        ChecksSection(checks)
-        ListeningSection(listens, now)
-        StationsCard(stations, scan, canScan = stream.running && stream.engineConnected, actions = stationActions)
-        AddressSection(remember(resumes) { localAddresses() }, port, onPortChange = viewModel::setPort)
-        LogSection(log)
+    var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    AppFrame(page, onPage = { page = it }, problems = problems.size, listeningNow = stream.listeners, now = now) { shown ->
+      when (shown) {
+        Page.HOME -> HomePage(stream, checks, listens, now, battery, viewModel::startStreaming, viewModel::stopStreaming)
+        Page.LISTENING -> ListeningPage(listens, now)
+        Page.STATIONS -> StationsPage(stations, scan, canScan = stream.running && stream.engineConnected, actions = stationActions)
+        Page.SETUP -> SetupPage(remember(resumes) { localAddresses() }, port, viewModel::setPort, log)
       }
-      Spacer(Modifier.height(24.dp))
     }
   }
 

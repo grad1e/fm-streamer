@@ -153,8 +153,7 @@ private fun PortField(current: Int, onSave: (Int) -> Unit) {
 
 @Composable
 fun LogSection(lines: List<String>, modifier: Modifier = Modifier) {
-  var open by remember { mutableStateOf(false) }
-  Section("Log", modifier, badge = "${lines.size} recent", expanded = open, onToggle = { open = !open }) {
+  Section("Recent events", modifier, badge = "newest first") {
     if (lines.isEmpty()) Hint("Nothing has happened yet.")
     SelectionContainer {
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
