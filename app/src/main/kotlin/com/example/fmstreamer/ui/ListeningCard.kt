@@ -168,7 +168,7 @@ private fun DayCell(
       style = TextStyle(
         fontFamily = Numerals,
         fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
-        fontSize = if (isToday) 20.sp else 16.sp,
+        fontSize = 16.sp,
       ),
       color = dateColor,
       maxLines = 1,

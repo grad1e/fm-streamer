@@ -99,6 +99,6 @@ private fun ProblemPreview() = PreviewScreen(
   PhoneBattery.Reading(14, charging = false),
 )
 
-@Preview(name = "Stopped, large text", widthDp = 390, heightDp = 900, fontScale = 1.3f, showBackground = true)
+@Preview(name = "Stopped, large text", widthDp = 390, heightDp = 1900, fontScale = 1.3f, showBackground = true)
 @Composable
 private fun StoppedLargePreview() = PreviewScreen(StreamState(stations = previewStations), ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(80, charging = false))
