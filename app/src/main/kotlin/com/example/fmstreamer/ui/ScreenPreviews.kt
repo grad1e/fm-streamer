@@ -63,8 +63,8 @@ private fun PreviewScreen(state: StreamState, shizuku: ShizukuStatus, device: De
     Surface(color = MaterialTheme.colorScheme.background) { Column {
       PreviewTopBar(previewNow)
       ProblemsBlock(problems)
-      Column(Modifier.then(if (problems.isEmpty()) Modifier else Modifier.alphaDim())) {
-        StatusLeaf(state, listenedToday(previewListens, previewNow), battery, onStart = {}, onStop = {})
+      Column {
+        StatusLeaf(state, problemShown = problems.isNotEmpty(), listenedTodayMs = listenedToday(previewListens, previewNow), battery = battery, onStart = {}, onStop = {})
         ChecksSection(checks)
         ListeningSection(previewListens, previewNow)
         StationsCard(previewStations, ScanState.Idle, canScan = true, actions = noStationActions)

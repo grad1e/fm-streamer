@@ -78,6 +78,8 @@ private fun StreamState.air() = when {
 @Composable
 fun StatusLeaf(
   state: StreamState,
+  /** A failed check is shown above: the leaf mutes its ink and leaves the fix to that block. */
+  problemShown: Boolean,
   listenedTodayMs: Long,
   battery: PhoneBattery.Reading?,
   onStart: () -> Unit,
@@ -100,7 +102,7 @@ fun StatusLeaf(
 
     val numeral = if (air == Air.STOPPED) "Off" else state.radio.frequency ?: "—"
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
-      FrequencyNumeral(numeral, faded = air != Air.ON_AIR, modifier = Modifier.weight(1f, fill = false))
+      FrequencyNumeral(numeral, faded = air != Air.ON_AIR || problemShown, modifier = Modifier.weight(1f, fill = false))
       if (air != Air.STOPPED && state.radio.frequency != null) {
         Text(
           "FM",
@@ -111,15 +113,19 @@ fun StatusLeaf(
       }
     }
 
-    when (air) {
-      Air.ON_AIR -> {
-        Text(state.stationName ?: "Unnamed station", style = MaterialTheme.typography.headlineSmall)
+    when {
+      problemShown && (air == Air.NO_ENGINE || air == Air.NO_ANTENNA) ->
+        Text("Waiting for the fix above.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+      air == Air.ON_AIR -> {
+        val name = state.stationName
+        if (name != null) Text(name, style = MaterialTheme.typography.headlineSmall)
+        else Text("This station doesn't send its name", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         state.song?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
       }
-      Air.STOPPED -> Text("The radio and the web page are off.", style = MaterialTheme.typography.bodyLarge)
-      Air.NO_ENGINE -> Text("Shizuku isn't connected, so there's no radio.", style = MaterialTheme.typography.bodyLarge)
-      Air.NO_ANTENNA -> Text("Plug the wired earphones back in: they're the FM antenna.", style = MaterialTheme.typography.bodyLarge)
-      Air.RADIO_OFF -> Text("Turns on when someone presses Play on the web page.", style = MaterialTheme.typography.bodyLarge)
+      air == Air.STOPPED -> Text("The radio and the web page are off.", style = MaterialTheme.typography.bodyLarge)
+      air == Air.NO_ENGINE -> Text("Shizuku isn't connected, so there's no radio.", style = MaterialTheme.typography.bodyLarge)
+      air == Air.NO_ANTENNA -> Text("Plug the wired earphones back in: they're the FM antenna.", style = MaterialTheme.typography.bodyLarge)
+      else -> Text("Turns on when someone presses Play on the web page.", style = MaterialTheme.typography.bodyLarge)
     }
 
     Facts(state, listenedTodayMs, battery, Modifier.padding(top = 18.dp))

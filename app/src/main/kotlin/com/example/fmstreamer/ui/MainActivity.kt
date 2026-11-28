@@ -30,9 +30,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -55,9 +58,6 @@ import com.example.fmstreamer.web.localAddresses
 @Composable
 internal fun PreviewTopBar(now: Long) = TopBar(now)
 
-/** How the rest of the screen steps back while a problem leads. */
-internal fun Modifier.alphaDim() = alpha(0.6f)
-
 @Composable
 private fun TopBar(now: Long) {
   val date = remember(now / 60_000) {
@@ -77,7 +77,10 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     setContent {
-      FMStreamerTheme {
+      val dark = isSystemInDarkTheme()
+      val view = LocalView.current
+      SideEffect { WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark }
+      FMStreamerTheme(darkTheme = dark) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainScreen() }
       }
     }
@@ -109,10 +112,11 @@ class MainActivity : ComponentActivity() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding()) {
       TopBar(now)
       ProblemsBlock(problems)
-      // a problem leads; the rest of the screen steps back until it's fixed
-      Column(if (problems.isEmpty()) Modifier else Modifier.alphaDim()) {
+      // a problem leads with its fix; the leaf steps back (muted ink, not transparency)
+      Column {
         StatusLeaf(
           stream,
+          problemShown = problems.isNotEmpty(),
           listenedTodayMs = listenedToday(listens, now),
           battery = battery,
           onStart = viewModel::startStreaming,

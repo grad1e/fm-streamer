@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,8 +71,10 @@ fun ListeningSection(listens: List<Listen>, now: Long, modifier: Modifier = Modi
   val today = localDate(now)
   var selected by rememberSaveable(today) { mutableStateOf(today.toEpochDay()) }
   val days = remember(listens, now) { perDay(listens, now) }
-  val live = listens.count { it.end == null }
-  Section("Listening", modifier, badge = if (live > 0) "$live now" else "last 30 days") {
+  val last = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+  val first = last.minusDays(34)
+  val months = listOf(first, today).map { it.format(DateTimeFormatter.ofPattern("MMM")) }.distinct().joinToString(" – ")
+  Section("Listening · $months", modifier, badge = "last 30 days") {
     MonthGrid(today, days, LocalDate.ofEpochDay(selected), onSelect = { selected = it.toEpochDay() })
     DayListens(LocalDate.ofEpochDay(selected), today, listens, now)
   }
@@ -94,7 +99,7 @@ private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: Lo
     }
     Column(Modifier.border(1.dp, cal.rule)) {
       for (week in 0 until 5) {
-        Row {
+        Row(Modifier.height(IntrinsicSize.Min)) {
           for (d in 0 until 7) {
             val date = first.plusDays((week * 7 + d).toLong())
             DayCell(
@@ -106,7 +111,7 @@ private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: Lo
               lastColumn = d == 6,
               lastRow = week == 4,
               onClick = { onSelect(date) },
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).fillMaxHeight(),
             )
           }
         }
@@ -138,15 +143,15 @@ private fun DayCell(
   val sunday = date.dayOfWeek == DayOfWeek.SUNDAY
   val dateColor = when {
     !kept -> cal.faded
+    minutes > 90 -> cal.onSaffron // red on saffron is unreadable, so full days drop the Sunday red
     sunday -> cal.red
-    minutes > 90 -> cal.onSaffron
     else -> cal.ink
   }
   val label = DateTimeFormatter.ofPattern("EEEE d MMMM").format(date) +
     if (kept) ", " + (if (minutes == 0L) "nobody listened" else "${durationShort(ms)} listened") else ""
   Box(
     modifier
-      .height(52.dp)
+      .heightIn(min = 52.dp)
       .background(fill)
       .drawBehind {
         val w = 1.dp.toPx()
@@ -157,24 +162,24 @@ private fun DayCell(
       .then(if (kept) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
       .semantics { contentDescription = label; selected = isSelected },
   ) {
+   Column(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 5.dp, end = 5.dp, top = 2.dp, bottom = 3.dp), verticalArrangement = Arrangement.SpaceBetween) {
     Text(
-      "${date.dayOfMonth}",
+      if (date.dayOfMonth == 1) "1 ${date.format(DateTimeFormatter.ofPattern("MMM"))}" else "${date.dayOfMonth}",
       style = TextStyle(
         fontFamily = Numerals,
         fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (isToday) 20.sp else 16.sp,
       ),
       color = dateColor,
-      modifier = Modifier.padding(start = 5.dp, top = 2.dp),
+      maxLines = 1,
     )
-    if (kept && minutes > 0) {
-      Text(
-        if (minutes < 60) "${minutes}m" else "${minutes / 60}h",
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = if (minutes > 90) cal.onSaffron else cal.ink,
-        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 3.dp),
-      )
-    }
+    Text(
+      if (kept && minutes > 0) (if (minutes < 60) "${minutes}m" else "${minutes / 60}h") else "",
+      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+      color = if (minutes > 90) cal.onSaffron else cal.ink,
+      modifier = Modifier.align(Alignment.End),
+    )
+   }
   }
 }
 
