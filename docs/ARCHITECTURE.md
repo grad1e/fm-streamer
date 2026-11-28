@@ -232,7 +232,7 @@ with its fix, and Home's tab carries a red badge on every page.
 | File | Role |
 |---|---|
 | `MainActivity.kt` | Collects the state and shows the current page in `AppFrame`. Re-checks device setup on resume. |
-| `Pages.kt` | `Page` (Home, Listening, Stations, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the four pages. Home holds problems, the status leaf and the checks line. |
+| `Pages.kt` | `Page` (Home, Listening, Stations, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the four pages. Pages switch instantly (no cross-fade, which kept two pages drawing on every frame). Home holds problems, the status leaf and the checks line. |
 | `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery and a clock every 30 s while visible) and the actions (start/stop, port, station edits, scan). |
 | `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. |
 | `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (URL, change port), `LogSection` (newest first). |
@@ -491,12 +491,25 @@ The sequence was found by watching the stock FM app (see `experiments/direct-fm/
 ## Build, install, debug
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install-multiple -r app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/baselineProfiles/0/app-release.dm
 ```
+
+The release build is the one to run on the phone. It is shrunk with R8, carries the Compose
+libraries' baseline profiles, and the `.dm` file makes Android compile it ahead of time at
+install (the `0` folder is for Android 12 and newer; `1` is for Android 9 to 11). A debug build
+runs uncompiled: on the test phone each page took 100 to 300 ms to open and every animation frame
+was about three times over budget. The release build is signed with the local debug key
+(`~/.android/debug.keystore`), so it installs over a debug build and back without losing the
+app's data. `app/proguard-rules.pro` keeps `FmEngine` (Shizuku starts it by class name) and
+ignores the hidden radio classes from `:radio-stubs`.
+
+The debug build (`./gradlew assembleDebug`, then `adb install -r
+app/build/outputs/apk/debug/app-debug.apk`) is still useful for one thing: `run-as` below only
+works on a debuggable build.
 
 Before installing: check nobody is listening (`curl http://<phone-ip>:8000/status` and look at
 `listeners`). Installing restarts the app and the engine (`MY_PACKAGE_REPLACED` starts the
@@ -507,6 +520,8 @@ Useful commands:
 ```bash
 adb logcat -s FmEngine AacEncoder EngineConnection HttpServer
 ```
+
+These two need the debug build:
 
 ```bash
 adb shell run-as me.daryl.fmstreamer tail -50 files/watchdog.log

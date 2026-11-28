@@ -11,6 +11,8 @@ import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.ShizukuStatus
 import com.example.fmstreamer.service.StreamService
 import com.example.fmstreamer.service.StreamState
+import com.example.fmstreamer.web.localAddresses
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Results of the last station scan in the editor. */
 sealed interface ScanState {
@@ -59,6 +62,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       delay(30_000)
     }
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
+
+  /**
+   * This phone's addresses (Wi-Fi, Tailscale), re-read every 30 s off the main thread: listing
+   * network interfaces is slow enough to stall opening the Setup page.
+   */
+  val addresses: StateFlow<List<String>> = flow {
+    while (true) {
+      emit(withContext(Dispatchers.IO) { localAddresses() })
+      delay(30_000)
+    }
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   /** Earphones (the antenna) plugged in, whether or not streaming runs. */
   val earphones: StateFlow<Boolean> = app.antenna.changes()

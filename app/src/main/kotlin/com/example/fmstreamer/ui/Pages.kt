@@ -1,12 +1,7 @@
 package com.example.fmstreamer.ui
 
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -82,19 +76,14 @@ fun AppFrame(
 ) {
   BackHandler(enabled = page != Page.HOME) { onPage(Page.HOME) }
   val pages = rememberSaveableStateHolder() // keeps each page's scroll position
-  val context = LocalContext.current
-  val animate = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
   Column(modifier.fillMaxSize()) {
     PageTopBar(page.title, now)
-    AnimatedContent(
-      targetState = page,
-      transitionSpec = { if (animate) fadeIn(tween(180)) togetherWith fadeOut(tween(90)) else fadeIn(tween(0)) togetherWith fadeOut(tween(0)) },
-      label = "page",
-      modifier = Modifier.weight(1f),
-    ) { shown ->
-      pages.SaveableStateProvider(shown.name) {
+    // Pages switch instantly: a cross-fade keeps two pages composed and drawn for every frame
+    // of the fade, which stutters on this phone.
+    Box(Modifier.weight(1f)) {
+      pages.SaveableStateProvider(page.name) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-          content(shown)
+          content(page)
           Spacer(Modifier.height(24.dp))
         }
       }

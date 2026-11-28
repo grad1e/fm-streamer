@@ -76,12 +76,16 @@ handle this itself.
 You need JDK 17+ and the Android SDK.
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install-multiple -r app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/baselineProfiles/0/app-release.dm
 ```
+
+The release build is shrunk and compiled ahead of time, so the app screen is quicker than a
+debug build. It is signed with your local Android debug key, so it is for your own phone, not
+for a store.
 
 ## How it works
 

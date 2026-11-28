@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -73,12 +71,18 @@ fun ListeningSection(listens: List<Listen>, now: Long, modifier: Modifier = Modi
   val days = remember(listens, now) { perDay(listens, now) }
   val last = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
   val first = last.minusDays(34)
-  val months = listOf(first, today).map { it.format(DateTimeFormatter.ofPattern("MMM")) }.distinct().joinToString(" – ")
+  val months = listOf(first, today).map { MONTH_SHORT.format(it) }.distinct().joinToString(" – ")
   Section(months, modifier, badge = "last 30 days") {
     MonthGrid(today, days, LocalDate.ofEpochDay(selected), onSelect = { selected = it.toEpochDay() })
     DayListens(LocalDate.ofEpochDay(selected), today, listens, now)
   }
 }
+
+private val DAY_LONG = DateTimeFormatter.ofPattern("EEEE d MMMM")
+private val MONTH_SHORT = DateTimeFormatter.ofPattern("MMM")
+
+/** A day cell's two lines of text: the 16sp date and the labelMedium (16sp line) duration. */
+private val CELL_TEXT_HEIGHT = 40.sp
 
 @Composable
 private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
@@ -97,9 +101,13 @@ private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: Lo
         )
       }
     }
+    // One fixed height for every cell, worked out from the text sizes (so it grows with the
+    // phone's font size). Measuring each row's intrinsic height instead lays out all 70 texts
+    // twice, which made this page slow to open.
+    val cellHeight = with(LocalDensity.current) { (CELL_TEXT_HEIGHT.toDp() + 5.dp).coerceAtLeast(52.dp) }
     Column(Modifier.border(1.dp, cal.rule)) {
       for (week in 0 until 5) {
-        Row(Modifier.height(IntrinsicSize.Min)) {
+        Row {
           for (d in 0 until 7) {
             val date = first.plusDays((week * 7 + d).toLong())
             DayCell(
@@ -111,7 +119,7 @@ private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: Lo
               lastColumn = d == 6,
               lastRow = week == 4,
               onClick = { onSelect(date) },
-              modifier = Modifier.weight(1f).fillMaxHeight(),
+              modifier = Modifier.weight(1f).height(cellHeight),
             )
           }
         }
@@ -147,11 +155,10 @@ private fun DayCell(
     sunday && minutes == 0L -> cal.red // red only on bare paper: on any fill it drops below 4.5:1 at night
     else -> cal.ink
   }
-  val label = DateTimeFormatter.ofPattern("EEEE d MMMM").format(date) +
+  val label = DAY_LONG.format(date) +
     if (kept) ", " + (if (minutes == 0L) "nobody listened" else "${durationShort(ms)} listened") else ""
   Box(
     modifier
-      .heightIn(min = 52.dp)
       .background(fill)
       .drawBehind {
         val w = 1.dp.toPx()
@@ -162,9 +169,9 @@ private fun DayCell(
       .then(if (kept) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
       .semantics { contentDescription = label; selected = isSelected },
   ) {
-   Column(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 5.dp, end = 5.dp, top = 2.dp, bottom = 3.dp), verticalArrangement = Arrangement.SpaceBetween) {
+   Column(Modifier.fillMaxSize().padding(start = 5.dp, end = 5.dp, top = 2.dp, bottom = 3.dp), verticalArrangement = Arrangement.SpaceBetween) {
     Text(
-      if (date.dayOfMonth == 1) "1 ${date.format(DateTimeFormatter.ofPattern("MMM"))}" else "${date.dayOfMonth}",
+      if (date.dayOfMonth == 1) "1 ${MONTH_SHORT.format(date)}" else "${date.dayOfMonth}",
       style = TextStyle(
         fontFamily = Numerals,
         fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
@@ -190,7 +197,7 @@ private fun DayListens(day: LocalDate, today: LocalDate, listens: List<Listen>, 
   val heading = when (day) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"
-    else -> DateTimeFormatter.ofPattern("EEEE d MMMM").format(day)
+    else -> DAY_LONG.format(day)
   }
   Column(Modifier.padding(top = 8.dp)) {
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.Bottom) {

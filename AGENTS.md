@@ -12,13 +12,16 @@ the audio pipeline, every file, the HTTP API and the watchdog.
 ## Build and install
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install-multiple -r app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/baselineProfiles/0/app-release.dm
 ```
 
+- Install the release build for normal use: it is compiled and several times faster than the
+  debug build. Both are signed with the local debug key, so either installs over the other
+  and keeps the app's data.
 - With more than one device connected, add `-s <serial>` (see `adb devices`).
 - The web page is at `http://<phone-ip>:8000/` (the port can be changed in the app).
 - There are no unit tests. Verify on the phone and in a browser.
@@ -79,6 +82,8 @@ adb logcat -s FmEngine AacEncoder EngineConnection HttpServer
 ```bash
 adb shell run-as me.daryl.fmstreamer tail -50 files/watchdog.log
 ```
+
+`run-as` only works on the debug build (`./gradlew assembleDebug`).
 
 - The engine logs `capture rms=…` every 5 s. Near 0 means silence.
 - If the radio says "needs attention", Shizuku is usually not running. That is for the owner to

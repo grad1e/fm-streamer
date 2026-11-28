@@ -17,7 +17,13 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      // R8 plus the Compose libraries' baseline profiles: Compose in a debug build runs
+      // uncompiled and is several times slower on this kind of phone.
+      isMinifyEnabled = true
+      isShrinkResources = true
+      // Signed with the local debug key so it installs over a debug build and keeps the app's
+      // data (stations, listening history). Personal sideloaded app; not for a store.
+      signingConfig = signingConfigs.getByName("debug")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }

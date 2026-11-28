@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.fmstreamer.radio.EngineConnection
 import com.example.fmstreamer.ui.theme.FMStreamerTheme
-import com.example.fmstreamer.web.localAddresses
 
 class MainActivity : ComponentActivity() {
   private val viewModel: MainViewModel by viewModels()
@@ -84,6 +83,7 @@ class MainActivity : ComponentActivity() {
     val port by viewModel.port.collectAsStateWithLifecycle()
     val battery by viewModel.battery.collectAsStateWithLifecycle()
     val now by viewModel.now.collectAsStateWithLifecycle()
+    val addresses by viewModel.addresses.collectAsStateWithLifecycle()
 
     // battery and notification settings change outside the app: re-check on every return
     var resumes by remember { mutableIntStateOf(0) }
@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
         Page.HOME -> HomePage(stream, checks, listens, now, battery, viewModel::startStreaming, viewModel::stopStreaming)
         Page.LISTENING -> ListeningPage(listens, now)
         Page.STATIONS -> StationsPage(stations, scan, canScan = stream.running && stream.engineConnected, actions = stationActions)
-        Page.SETUP -> SetupPage(remember(resumes) { localAddresses() }, port, viewModel::setPort, log)
+        Page.SETUP -> SetupPage(addresses, port, viewModel::setPort, log)
       }
     }
   }
