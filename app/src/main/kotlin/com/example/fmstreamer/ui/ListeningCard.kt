@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -28,12 +29,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fmstreamer.data.Listen
+import com.example.fmstreamer.ui.components.Gutter
 import com.example.fmstreamer.ui.components.Hint
 import com.example.fmstreamer.ui.components.Rule
 import com.example.fmstreamer.ui.components.Section
@@ -45,6 +48,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 private const val KEPT_DAYS = 30L
@@ -69,9 +73,7 @@ fun ListeningSection(listens: List<Listen>, now: Long, modifier: Modifier = Modi
   val today = localDate(now)
   var selected by rememberSaveable(today) { mutableStateOf(today.toEpochDay()) }
   val days = remember(listens, now) { perDay(listens, now) }
-  val last = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-  val first = last.minusDays(34)
-  val months = listOf(first, today).map { MONTH_SHORT.format(it) }.distinct().joinToString(" – ")
+  val months = listOf(gridStart(today), today).map { MONTH_SHORT.format(it) }.distinct().joinToString(" – ")
   Section(months, modifier, badge = "last 30 days") {
     MonthGrid(today, days, LocalDate.ofEpochDay(selected), onSelect = { selected = it.toEpochDay() })
     DayListens(LocalDate.ofEpochDay(selected), today, listens, now)
@@ -84,13 +86,32 @@ private val MONTH_SHORT = DateTimeFormatter.ofPattern("MMM")
 /** A day cell's two lines of text: the 16sp date and the labelMedium (16sp line) duration. */
 private val CELL_TEXT_HEIGHT = 40.sp
 
+/** The grid runs from the Sunday of the oldest kept day's week (5 or 6 weeks, so all 30 days show). */
+private fun gridStart(today: LocalDate): LocalDate =
+  today.minusDays(KEPT_DAYS - 1).with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+
+/** Seven cells of at least 48dp, the smallest comfortable touch target. */
+private val GRID_MIN_WIDTH = 48.dp * 7
+
+/**
+ * On a narrow phone, widens the grid into the side margins (keeping at least 8dp of them) so each
+ * day stays a 48dp touch target. Wider screens are untouched.
+ */
+private fun Modifier.bleedToTouchWidth() = layout { measurable, constraints ->
+  val extra = (GRID_MIN_WIDTH.roundToPx() - constraints.maxWidth).coerceIn(0, 2 * (Gutter - 8.dp).roundToPx())
+  val width = constraints.maxWidth + extra
+  val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+  layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+}
+
 @Composable
 private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
   val cal = Calendar.colors
+  val first = gridStart(today)
   val last = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-  val first = last.minusDays(34)
+  val weeks = (ChronoUnit.DAYS.between(first, last).toInt() + 1) / 7
   val oldest = today.minusDays(KEPT_DAYS - 1)
-  Column {
+  Column(Modifier.bleedToTouchWidth()) {
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
       listOf("S", "M", "T", "W", "T", "F", "S").forEachIndexed { i, d ->
         Text(
@@ -106,7 +127,7 @@ private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: Lo
     // twice, which made this page slow to open.
     val cellHeight = with(LocalDensity.current) { (CELL_TEXT_HEIGHT.toDp() + 5.dp).coerceAtLeast(52.dp) }
     Column(Modifier.border(1.dp, cal.rule)) {
-      for (week in 0 until 5) {
+      for (week in 0 until weeks) {
         Row {
           for (d in 0 until 7) {
             val date = first.plusDays((week * 7 + d).toLong())
@@ -117,7 +138,7 @@ private fun MonthGrid(today: LocalDate, days: Map<LocalDate, Long>, selected: Lo
               isToday = date == today,
               isSelected = date == selected,
               lastColumn = d == 6,
-              lastRow = week == 4,
+              lastRow = week == weeks - 1,
               onClick = { onSelect(date) },
               modifier = Modifier.weight(1f).height(cellHeight),
             )
@@ -167,7 +188,8 @@ private fun DayCell(
       }
       .then(if (isSelected) Modifier.border(2.dp, cal.ink) else Modifier)
       .then(if (kept) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-      .semantics { contentDescription = label; selected = isSelected },
+      // one TalkBack stop per day, read as the label (the texts inside would repeat it)
+      .clearAndSetSemantics { contentDescription = label; if (kept) selected = isSelected },
   ) {
    Column(Modifier.fillMaxSize().padding(start = 5.dp, end = 5.dp, top = 2.dp, bottom = 3.dp), verticalArrangement = Arrangement.SpaceBetween) {
     Text(
@@ -193,7 +215,7 @@ private fun DayCell(
 /** The selected day's listens, newest first. */
 @Composable
 private fun DayListens(day: LocalDate, today: LocalDate, listens: List<Listen>, now: Long) {
-  val ofDay = listens.filter { localDate(it.start) == day }
+  val ofDay = remember(listens, day) { listens.filter { localDate(it.start) == day } }
   val heading = when (day) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +98,7 @@ fun ProblemsBlock(problems: List<HealthCheck>, modifier: Modifier = Modifier) {
 /** One line when everything is fine; tap for the full list. */
 @Composable
 fun ChecksSection(checks: List<HealthCheck>, modifier: Modifier = Modifier) {
-  var open by remember { mutableStateOf(false) }
+  var open by rememberSaveable { mutableStateOf(false) }
   val failing = checks.count { !it.ok }
   Section(
     if (failing == 0) "All checks fine" else "Checks",
@@ -116,7 +117,7 @@ fun ChecksSection(checks: List<HealthCheck>, modifier: Modifier = Modifier) {
 /** Where the web page is; the port is changed behind a button. */
 @Composable
 fun AddressSection(addresses: List<String>, port: Int, onPortChange: (Int) -> Unit, modifier: Modifier = Modifier) {
-  var editing by remember { mutableStateOf(false) }
+  var editing by rememberSaveable { mutableStateOf(false) }
   Section("Web page", modifier) {
     if (addresses.isEmpty()) Hint("No Wi-Fi address. Connect the phone to Wi-Fi.")
     SelectionContainer {
@@ -131,7 +132,7 @@ fun AddressSection(addresses: List<String>, port: Int, onPortChange: (Int) -> Un
 
 @Composable
 private fun PortField(current: Int, onSave: (Int) -> Unit) {
-  var text by remember(current) { mutableStateOf(current.toString()) }
+  var text by rememberSaveable(current) { mutableStateOf(current.toString()) }
   val value = text.toIntOrNull()
   val valid = value != null && value in 1024..65535
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

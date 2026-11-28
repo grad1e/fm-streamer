@@ -7,8 +7,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -76,13 +82,20 @@ fun AppFrame(
 ) {
   BackHandler(enabled = page != Page.HOME) { onPage(Page.HOME) }
   val pages = rememberSaveableStateHolder() // keeps each page's scroll position
-  Column(modifier.fillMaxSize()) {
+  // The keyboard: pad the frame by its height (minus the nav bar, which NavigationBar already
+  // pads), so a focused field scrolls into view above it instead of sitting under it.
+  Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars))) {
     PageTopBar(page.title, now)
     // Pages switch instantly: a cross-fade keeps two pages composed and drawn for every frame
     // of the fade, which stutters on this phone.
-    Box(Modifier.weight(1f)) {
+    // In landscape, keep clear of side nav bars and cutouts, and hold the page to a readable
+    // width instead of stretching hairlines and rows across the whole screen.
+    Box(
+      Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+      contentAlignment = Alignment.TopCenter,
+    ) {
       pages.SaveableStateProvider(page.name) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.widthIn(max = MAX_PAGE_WIDTH).fillMaxSize().verticalScroll(rememberScrollState())) {
           content(page)
           Spacer(Modifier.height(24.dp))
         }
@@ -93,6 +106,9 @@ fun AppFrame(
   }
 }
 
+/** Pages stop growing past this width (landscape, tablets); they're lists of rows, not dashboards. */
+private val MAX_PAGE_WIDTH = 640.dp
+
 @Composable
 private fun PageTopBar(title: String, now: Long) {
   val date = remember(now / 60_000) {
@@ -101,7 +117,7 @@ private fun PageTopBar(title: String, now: Long) {
   Row(
     Modifier
       .fillMaxWidth()
-      .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)))
+      .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)))
       .height(64.dp)
       .padding(horizontal = Gutter),
     verticalAlignment = Alignment.CenterVertically,
@@ -123,8 +139,16 @@ private fun PageBar(page: Page, onPage: (Page) -> Unit, problems: Int, listening
         icon = {
           BadgedBox(badge = {
             when {
-              p == Page.HOME && problems > 0 -> Badge(containerColor = cal.red, contentColor = cal.onRed) { Text("$problems") }
-              p == Page.LISTENING && listeningNow > 0 -> Badge(containerColor = cal.saffron, contentColor = cal.onSaffron) { Text("$listeningNow") }
+              p == Page.HOME && problems > 0 -> Badge(
+                containerColor = cal.red,
+                contentColor = cal.onRed,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = if (problems == 1) "1 problem" else "$problems problems" },
+              ) { Text("$problems") }
+              p == Page.LISTENING && listeningNow > 0 -> Badge(
+                containerColor = cal.saffron,
+                contentColor = cal.onSaffron,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = "$listeningNow listening now" },
+              ) { Text("$listeningNow") }
             }
           }) { Icon(p.icon, contentDescription = null) }
         },
@@ -151,32 +175,38 @@ fun HomePage(
   battery: PhoneBattery.Reading?,
   onStart: () -> Unit,
   onStop: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  val problems = checks.filter { !it.ok }
-  ProblemsBlock(problems)
-  StatusLeaf(
-    stream,
-    problemShown = problems.isNotEmpty(),
-    listenedTodayMs = listenedToday(listens, now),
-    battery = battery,
-    onStart = onStart,
-    onStop = onStop,
-  )
-  ChecksSection(checks)
+  val problems = remember(checks) { checks.filter { !it.ok } }
+  val today = remember(listens, now) { listenedToday(listens, now) }
+  Column(modifier) {
+    ProblemsBlock(problems)
+    StatusLeaf(
+      stream,
+      problemShown = problems.isNotEmpty(),
+      listenedTodayMs = today,
+      battery = battery,
+      onStart = onStart,
+      onStop = onStop,
+    )
+    ChecksSection(checks)
+  }
 }
 
 @Composable
-fun ListeningPage(listens: List<Listen>, now: Long) {
-  ListeningSection(listens, now)
+fun ListeningPage(listens: List<Listen>, now: Long, modifier: Modifier = Modifier) {
+  ListeningSection(listens, now, modifier)
 }
 
 @Composable
-fun StationsPage(stations: List<Station>, scan: ScanState, canScan: Boolean, actions: StationActions) {
-  StationsCard(stations, scan, canScan, actions)
+fun StationsPage(stations: List<Station>, scan: ScanState, canScan: Boolean, actions: StationActions, modifier: Modifier = Modifier) {
+  StationsCard(stations, scan, canScan, actions, modifier)
 }
 
 @Composable
-fun SetupPage(addresses: List<String>, port: Int, onPortChange: (Int) -> Unit, log: List<String>) {
-  AddressSection(addresses, port, onPortChange)
-  LogSection(log)
+fun SetupPage(addresses: List<String>, port: Int, onPortChange: (Int) -> Unit, log: List<String>, modifier: Modifier = Modifier) {
+  Column(modifier) {
+    AddressSection(addresses, port, onPortChange)
+    LogSection(log)
+  }
 }

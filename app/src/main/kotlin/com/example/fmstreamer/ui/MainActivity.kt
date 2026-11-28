@@ -12,19 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,24 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.example.fmstreamer.ui.components.Gutter
-import com.example.fmstreamer.ui.components.Rule
-import com.example.fmstreamer.ui.theme.Numerals
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.fmstreamer.radio.EngineConnection
@@ -62,10 +35,8 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     setContent {
-      val dark = isSystemInDarkTheme()
-      val view = LocalView.current
-      SideEffect { WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark }
-      FMStreamerTheme(darkTheme = dark) {
+      // enableEdgeToEdge() already picks dark or light status-bar icons from the system theme
+      FMStreamerTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainScreen() }
       }
     }
@@ -92,11 +63,11 @@ class MainActivity : ComponentActivity() {
       onPauseOrDispose {}
     }
     val device = remember(resumes, earphones) { deviceChecks(earphones) }
-    val checks = healthChecks(shizuku, device, healthActions)
-    val problems = checks.filter { !it.ok }
+    val checks = remember(shizuku, device) { healthChecks(shizuku, device, healthActions) }
+    val problems = checks.count { !it.ok }
 
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
-    AppFrame(page, onPage = { page = it }, problems = problems.size, listeningNow = stream.listeners, now = now) { shown ->
+    AppFrame(page, onPage = { page = it }, problems = problems, listeningNow = stream.listeners, now = now) { shown ->
       when (shown) {
         Page.HOME -> HomePage(stream, checks, listens, now, battery, viewModel::startStreaming, viewModel::stopStreaming)
         Page.LISTENING -> ListeningPage(listens, now)

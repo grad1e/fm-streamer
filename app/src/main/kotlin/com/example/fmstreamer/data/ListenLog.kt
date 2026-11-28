@@ -1,12 +1,15 @@
 package com.example.fmstreamer.data
 
 import android.content.Context
+import android.util.AtomicFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 
 /** One device listening: from its first audio connection until it has had none for a little while. */
 data class Listen(
@@ -28,18 +31,37 @@ data class Listen(
  * A device is the pair (IP address, User-Agent). The page opens a new audio connection on every
  * station change and reconnect, so a listen only ends once its device has had no connection for
  * [GRACE_MS]; [closeIdle] has to be called regularly for that.
+ *
+ * Thread-safe: socket threads call [connected] and [disconnected]; the streaming run calls the
+ * rest. [closeIdle] writes the file, so call it off the main thread.
  */
-class ListenLog(context: Context) {
+class ListenLog(context: Context, private val log: EventLog) {
   private val file = File(context.filesDir, "listens.jsonl")
 
-  private class Open(val start: Long, val device: String, val address: String, val stations: MutableList<String>) {
+  /** The station on air: [f] identifies it, [label] is how the history shows it. */
+  private data class OnAir(val f: String, val label: String)
+
+  private class Open(val start: Long, val device: String, val address: String) {
+    val stations = mutableListOf<String>()
+    var lastF: String? = null
     var players = 0
     var lastDrop = 0L
+
+    /** Same frequency: keep one entry (a rename just updates it). New frequency: a new entry. */
+    fun heard(s: OnAir) {
+      when {
+        s.f == lastF -> stations[stations.lastIndex] = s.label
+        stations.size < MAX_STATIONS -> { stations += s.label; lastF = s.f }
+      }
+    }
   }
 
   private val open = LinkedHashMap<String, Open>()
+  /** The file still holds lines older than [KEEP_DAYS]; the next write rewrites it. Set by [load]. */
+  private var compact = false
   private var finished: List<Listen> = load() // newest first
-  private var station: String? = null
+  private var station: OnAir? = null
+  private val writeLock = Any()
 
   private val _all = MutableStateFlow(finished)
 
@@ -49,9 +71,8 @@ class ListenLog(context: Context) {
   /** A player connected. Returns the key to pass to [disconnected]. */
   @Synchronized fun connected(address: String, device: String): String {
     val key = "$address|$device"
-    val listen = open.getOrPut(key) {
-      Open(System.currentTimeMillis(), device, address, listOfNotNull(station).toMutableList())
-    }
+    val listen = open.getOrPut(key) { Open(System.currentTimeMillis(), device, address) }
+    if (listen.players == 0) station?.let(listen::heard) // back within the grace period: catch up
     listen.players++
     publish()
     return key
@@ -63,33 +84,68 @@ class ListenLog(context: Context) {
     if (listen.players == 0) listen.lastDrop = System.currentTimeMillis()
   }
 
-  /** The station on air changed (null: the radio is off). */
-  @Synchronized fun stationChanged(name: String?) {
-    station = name
-    if (name == null) return
-    open.values.forEach { if (it.stations.lastOrNull() != name) it.stations += name }
+  /**
+   * The station on air changed: [f] is its frequency (null: the radio is off) and [label] how to
+   * show it. Only devices connected now hear it; one waiting out its grace period doesn't.
+   */
+  @Synchronized fun stationChanged(f: String?, label: String) {
+    station = f?.let { OnAir(it, label) }
+    val s = station ?: return
+    open.values.forEach { if (it.players > 0) it.heard(s) }
     publish()
   }
 
-  /** Ends listens whose device has been gone for [GRACE_MS]; with [all], ends every listen (streaming stopped). */
-  @Synchronized fun closeIdle(all: Boolean = false) {
+  /**
+   * Ends listens whose device has been gone for [GRACE_MS]; with [all], ends every listen
+   * (streaming stopped). Writes the file, so call it off the main thread. A failed write is
+   * logged and the listens stay in memory; it never throws.
+   */
+  fun closeIdle(all: Boolean = false) = synchronized(writeLock) { // writes land in the order they were decided
+    val write = endListens(all) ?: return
+    write() // outside the main lock, so connecting players never wait on the disk
+  }
+
+  /** Updates the lists; returns the file write to do, or null when nothing ended. */
+  @Synchronized private fun endListens(all: Boolean): (() -> Unit)? {
     val now = System.currentTimeMillis()
     val done = open.filterValues { all || (it.players == 0 && now - it.lastDrop > GRACE_MS) }
-    if (done.isEmpty()) return
-    done.forEach { (key, o) ->
+    if (done.isEmpty()) return null
+    val ended = done.mapNotNull { (key, o) ->
       open.remove(key)
       val end = if (o.players == 0) o.lastDrop else now
-      if (end - o.start >= MIN_MS) save(Listen(o.start, end, o.device, o.address, o.stations.toList()))
+      Listen(o.start, end, o.device, o.address, o.stations.toList()).takeIf { end - o.start >= MIN_MS }
     }
+    val cutoff = now - KEEP_DAYS * DAY_MS
+    val rewrite = compact || finished.any { it.start < cutoff }
+    finished = (ended.sortedByDescending { it.start } + finished).filter { it.start >= cutoff }
+    compact = false
     publish()
+    if (ended.isEmpty()) return null
+    val keep = finished
+    return if (rewrite) ({ rewrite(keep) }) else ({ append(ended) })
   }
 
-  private fun save(listen: Listen) {
-    val cutoff = System.currentTimeMillis() - KEEP_DAYS * DAY_MS
-    val expired = finished.any { it.start < cutoff }
-    finished = (listOf(listen) + finished).filter { it.start >= cutoff }
-    if (expired) file.writeText(finished.reversed().joinToString("") { toJson(it) + "\n" })
-    else file.appendText(toJson(listen) + "\n")
+  /** Replaces the whole file atomically, so a crash part-way can't empty the history. */
+  private fun rewrite(listens: List<Listen>) {
+    val atomic = AtomicFile(file)
+    var out: FileOutputStream? = null
+    try {
+      out = atomic.startWrite()
+      out.write(listens.reversed().joinToString("") { toJson(it) + "\n" }.toByteArray())
+      atomic.finishWrite(out)
+    } catch (e: IOException) {
+      out?.let(atomic::failWrite)
+      log.add("couldn't save the listening history: ${e.message}")
+    }
+  }
+
+  /** A crash mid-append can leave one half line, which [load] skips. */
+  private fun append(listens: List<Listen>) {
+    try {
+      file.appendText(listens.joinToString("") { toJson(it) + "\n" })
+    } catch (e: IOException) {
+      log.add("couldn't save the listening history: ${e.message}")
+    }
   }
 
   private fun publish() {
@@ -100,9 +156,11 @@ class ListenLog(context: Context) {
   private fun load(): List<Listen> {
     if (!file.exists()) return emptyList()
     val cutoff = System.currentTimeMillis() - KEEP_DAYS * DAY_MS
-    return file.readLines().mapNotNull { line -> runCatching { fromJson(JSONObject(line)) }.getOrNull() }
-      .filter { it.start >= cutoff }
-      .reversed()
+    val all = runCatching { file.readLines() }.getOrDefault(emptyList())
+      .mapNotNull { line -> runCatching { fromJson(JSONObject(line)) }.getOrNull() }
+    val kept = all.filter { it.start >= cutoff }
+    compact = kept.size < all.size
+    return kept.reversed()
   }
 
   private fun toJson(l: Listen) = JSONObject()
@@ -127,5 +185,7 @@ class ListenLog(context: Context) {
     const val MIN_MS = 10_000L
     const val KEEP_DAYS = 30
     const val DAY_MS = 24 * 60 * 60 * 1000L
+    /** Stations kept per listen; more changes than this in one listen aren't recorded. */
+    const val MAX_STATIONS = 50
   }
 }

@@ -62,11 +62,15 @@ class WebApi(
     return ok(true)
   }
 
-  /** The listener's IP. Behind a proxy on the phone itself (such as Tailscale Serve), the one it forwards. */
+  /**
+   * The listener's IP. Behind a proxy on the phone itself (such as Tailscale Serve), the one it
+   * forwards: the last X-Forwarded-For entry, the one the proxy added. Earlier entries come from
+   * the client and could say anything.
+   */
   private fun clientAddress(req: Request): String {
     val direct = req.client.removePrefix("::ffff:")
-    val forwarded = req.headers["x-forwarded-for"]?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
-    return if (forwarded != null && (direct == "127.0.0.1" || direct == "::1")) forwarded else direct
+    val forwarded = req.headers["x-forwarded-for"]?.substringAfterLast(',')?.trim()?.takeIf { it.isNotEmpty() }
+    return if (forwarded != null && req.loopback) forwarded else direct
   }
 
   private fun ok(b: Boolean) = Response.json("""{"ok":$b}""")

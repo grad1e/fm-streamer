@@ -116,6 +116,14 @@ private fun ProblemPreview() = PreviewScreen(
 @Composable
 private fun StoppedLargePreview() = PreviewScreen(StreamState(stations = previewStations), ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(80, charging = false))
 
+@Preview(name = "Home, on air, large text", widthDp = 390, heightDp = 844, fontScale = 1.5f, showBackground = true)
+@Composable
+private fun OnAirLargePreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, PhoneBattery.Reading(100, charging = true))
+
+@Preview(name = "Listening, narrow phone", widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+private fun ListeningNarrowPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.LISTENING)
+
 @Preview(name = "Listening", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun ListeningPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.LISTENING)

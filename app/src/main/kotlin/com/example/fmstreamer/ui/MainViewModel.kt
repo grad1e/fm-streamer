@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,7 +35,14 @@ sealed interface ScanState {
 class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val app = application.appContainer
 
+  /**
+   * The streaming state without the capture's sound level, which the screen never shows and which
+   * changes every few seconds: keeping it would recompose the whole screen each time.
+   */
   val stream: StateFlow<StreamState> = app.state
+    .map { it.copy(radio = it.radio.copy(rms = 0.0)) }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.state.value.let { it.copy(radio = it.radio.copy(rms = 0.0)) })
   val stations: StateFlow<List<Station>> = app.stations.all
   val log: StateFlow<List<String>> = app.log.recent
   val listens: StateFlow<List<Listen>> = app.listens.all
@@ -47,13 +56,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.engine.status())
 
-  /** The phone's battery, re-read every 30 s while the screen is visible. */
+  /** The phone's battery, re-read every 30 s while the screen is visible (a binder call, so on IO). */
   val battery: StateFlow<PhoneBattery.Reading?> = flow {
     while (true) {
-      emit(app.battery.read())
+      emit(withContext(Dispatchers.IO) { app.battery.read() })
       delay(30_000)
     }
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.battery.read())
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
   /** The current time, ticking every 30 s, for live durations and today's date. */
   val now: StateFlow<Long> = flow {

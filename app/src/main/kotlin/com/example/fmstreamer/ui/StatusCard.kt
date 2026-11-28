@@ -88,7 +88,8 @@ fun StatusLeaf(
 ) {
   val air = state.air()
   val colors = MaterialTheme.colorScheme
-  Column(modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 20.dp)) {
+  Column(modifier.fillMaxWidth()) {
+  Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 20.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       AirChip(air)
       Spacer(Modifier.weight(1f))
@@ -146,6 +147,7 @@ fun StatusLeaf(
     }
   }
   Rule()
+  }
 }
 
 @Composable
@@ -233,14 +235,21 @@ private fun Fact(value: String, label: String, modifier: Modifier = Modifier, al
   val colors = MaterialTheme.colorScheme
   Column(modifier.semantics(mergeDescendants = true) {}) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Text(
+      // One line always: at large font sizes "1 h 52 m" shrinks to fit its third of the row
+      // instead of wrapping its "m" onto a second line.
+      BasicText(
         value,
-        style = TextStyle(fontFamily = Numerals, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 34.sp),
-        color = if (alert) colors.error else colors.onSurface,
+        style = TextStyle(
+          fontFamily = Numerals, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 34.sp,
+          color = if (alert) colors.error else colors.onSurface,
+        ),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 30.sp),
+        modifier = Modifier.weight(1f, fill = false),
       )
       if (charging) Icon(AppIcons.Bolt, contentDescription = null, modifier = Modifier.size(20.dp).padding(start = 2.dp))
     }
-    Text(label, style = MaterialTheme.typography.labelMedium, color = if (alert) colors.error else colors.onSurfaceVariant)
+    Text(label, style = MaterialTheme.typography.labelMedium, color = if (alert) colors.error else colors.onSurfaceVariant, maxLines = 2)
   }
 }
 

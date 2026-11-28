@@ -268,7 +268,7 @@ Home: problems band (only when a check fails), the leaf, the checks line. Listen
 
 Inside the leaf: 20dp top and bottom padding, 12dp from chip row to numeral, 18dp steps between the numeral block, the facts and the Start/Stop button. The facts are three equal columns with 12dp gaps under their own hairline.
 
-A folding region has a title row at least 56dp tall; its content sits 16dp above the closing rule with 12dp between items. Check rows and buttons keep a 48dp minimum touch height; month-grid cells are at least 52dp tall and one seventh of the width. Only the checks line folds (closed by default); the other regions are always open on their own pages.
+A folding region has a title row at least 56dp tall; its content sits 16dp above the closing rule with 12dp between items. Check rows and buttons keep a 48dp minimum touch height; month-grid cells are at least 52dp tall (taller with large text) and one seventh of the width, and never narrower than 48dp: on a narrow phone the grid widens into the side gutter, keeping at least 8dp of it. In landscape and on wide screens, pages stop at 640dp wide, centred, clear of side nav bars and cutouts. Only the checks line folds (closed by default); the other regions are always open on their own pages.
 
 There are no breakpoints: the screen is a single phone column, and large text is absorbed by the numeral's auto-size and the wrapping rows.
 
@@ -306,13 +306,13 @@ Today's leaf: the on-air state in one look.
 - **Status chip states:** On air is saffron with an ink dot; No radio and No antenna are almanac red; Stopped and Radio off are an ink outline on paper. Uppercase Bold label, 4dp corners, 5dp by 10dp padding.
 - **Numeral:** the frequency in the leaf numeral style with "FM" beside it, or "Off" when stopped, "—" with no frequency. Ink when on air, Soft Ink otherwise or when a problem shows.
 - **Line under it:** the station name in Headline (or a Soft Ink note if the station sends none), the song in Body, Soft Ink; when not on air, one plain sentence saying why.
-- **Facts:** a hairline, then three columns: listening now, listened today, battery. Battery reads "charging" with a bolt glyph, or turns Almanac Red at 20% or below when not charging.
+- **Facts:** a hairline, then three columns: listening now, listened today, battery. A value stays on one line; at large text it shrinks (down to 16sp) to fit its column rather than wrapping. Battery reads "charging" with a bolt glyph, or turns Almanac Red at 20% or below when not charging.
 - **Start / Stop:** full-width 48dp pill. Start is filled ink with paper text; Stop is transparent with a 1.5dp ink outline.
 - **Motion (the leaf turn):** when the frequency changes, the new numeral slides up from a third of its height and fades in over 320ms; the old one slides up and out over 220ms while fading over 160ms. When the system's animator duration scale is 0 (animations off), the change is an instant cut. The scale is read once when the numeral is first composed.
 
 ### MonthGrid (signature)
 The listening history as a wall-calendar month.
-- **Frame:** weekday initials (S M T W T F S, Label Small; Sunday in red, the rest Soft Ink), then five weeks, Sunday first, ending on the Saturday of this week, in a 1dp `rule` box with hairline cell lines.
+- **Frame:** weekday initials (S M T W T F S, Label Small; Sunday in red, the rest Soft Ink), then five or six weeks, Sunday first, from the week of the oldest kept day to the Saturday of this week (so all 30 days always show), in a 1dp `rule` box with hairline cell lines.
 - **Fill by minutes listened:** none for zero, Day Low up to 30, Day Mid up to 90, Saffron above 90.
 - **Date:** top-left in date numerals; the first of a month reads "1 Dec". Ink by default, red on Sundays, `on-saffron` on full days, Faded outside the 30 days kept. Today is SemiBold 20sp.
 - **Minutes:** bottom-right, "35m" or "2h", Label Small SemiBold.

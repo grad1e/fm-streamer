@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +40,10 @@ interface StationActions {
   fun scan()
 }
 
-/** The stations on the web page: scan, add, rename, reorder, remove. Collapsed by default. */
+/**
+ * The stations on the web page: scan, add, rename, reorder, remove. Typing in progress (a rename,
+ * a frequency) is saveable, so it survives switching pages and rotating.
+ */
 @Composable
 fun StationsCard(
   stations: List<Station>,
@@ -48,7 +52,7 @@ fun StationsCard(
   actions: StationActions,
   modifier: Modifier = Modifier,
 ) {
-  var editing by remember { mutableStateOf<String?>(null) }
+  var editing by rememberSaveable { mutableStateOf<String?>(null) }
   Section("Saved stations", modifier, badge = "${stations.size}") {
     if (stations.isEmpty()) Hint("No stations yet")
     stations.forEachIndexed { i, s ->
@@ -97,20 +101,22 @@ private fun StationRow(
 
 @Composable
 private fun RenameRow(s: Station, onSave: (String) -> Unit) {
-  var text by remember(s.f) { mutableStateOf(s.label ?: s.rds.orEmpty()) }
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    OutlinedTextField(
-      value = text, onValueChange = { text = it.take(30) }, singleLine = true,
-      label = { Text("Name for ${s.f}") }, modifier = Modifier.weight(1f),
-    )
-    TextButton(onClick = { onSave(text) }) { Text("Save") }
+  var text by rememberSaveable(s.f) { mutableStateOf(s.label ?: s.rds.orEmpty()) }
+  Column {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      OutlinedTextField(
+        value = text, onValueChange = { text = it.take(30) }, singleLine = true,
+        label = { Text("Name for ${s.f}") }, modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = { onSave(text) }) { Text("Save") }
+    }
+    if (s.rds != null) Hint("Empty = ${s.rds}")
   }
-  if (s.rds != null) Hint("Empty = ${s.rds}")
 }
 
 @Composable
 private fun AddFrequencyRow(onAdd: (String) -> Unit) {
-  var text by remember { mutableStateOf("") }
+  var text by rememberSaveable { mutableStateOf("") }
   val f = Stations.normalize(text)
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     OutlinedTextField(

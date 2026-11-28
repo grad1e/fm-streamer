@@ -22,7 +22,7 @@ class AppContainer(context: Context) {
   val settings = Settings(context)
   val stations = Stations(context)
   val log = EventLog(context)
-  val listens = ListenLog(context)
+  val listens = ListenLog(context, log)
   val antenna = Antenna(context)
   val battery = PhoneBattery(context)
   val engine = EngineConnection(context)

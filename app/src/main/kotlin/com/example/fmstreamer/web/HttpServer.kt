@@ -15,7 +15,8 @@ import java.net.URLDecoder
 
 /**
  * A parsed request: the request line, the headers (names lower-cased) and who sent it. No body.
- * [client] is the sender's IP address.
+ * [client] is the sender's IP address; [loopback] is true when it came from this phone (such as a
+ * proxy like Tailscale Serve running on it).
  */
 data class Request(
   val method: String,
@@ -23,6 +24,7 @@ data class Request(
   val query: Map<String, String>,
   val headers: Map<String, String> = emptyMap(),
   val client: String = "",
+  val loopback: Boolean = false,
 )
 
 sealed interface Response {
@@ -88,23 +90,45 @@ class HttpServer(private val port: Int, private val route: suspend (Request) -> 
     }
   }
 
+  /**
+   * Reads the request line and headers, at most [MAX_HEAD_BYTES] in all and [MAX_HEADERS] lines,
+   * within [READ_TIMEOUT_MS]: a client sending an endless line or trickling bytes is dropped
+   * instead of filling memory or holding a connection forever.
+   */
   private fun parse(socket: Socket): Request? {
-    val reader = socket.getInputStream().bufferedReader()
-    val requestLine = reader.readLine() ?: return null
+    socket.soTimeout = READ_TIMEOUT_MS // reads only; the audio stream only writes
+    val input = socket.getInputStream().buffered()
+    var budget = MAX_HEAD_BYTES
+    fun readLine(): String? {
+      val line = StringBuilder()
+      while (true) {
+        val b = input.read()
+        if (b == -1) return if (line.isEmpty()) null else line.toString()
+        if (--budget < 0) throw IOException("request head too large")
+        if (b == '\n'.code) return line.toString().removeSuffix("\r")
+        line.append(b.toChar()) // header bytes are ASCII; anything else is only ever shown as text
+      }
+    }
+    val requestLine = readLine() ?: return null
     val headers = mutableMapOf<String, String>()
-    while (true) {
-      val line = reader.readLine()
-      if (line.isNullOrEmpty() || headers.size >= MAX_HEADERS) break
+    repeat(MAX_HEADERS) {
+      val line = readLine()
+      if (line.isNullOrEmpty()) return finish(requestLine, headers, socket)
       val colon = line.indexOf(':')
       if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
     }
+    return finish(requestLine, headers, socket)
+  }
+
+  private fun finish(requestLine: String, headers: Map<String, String>, socket: Socket): Request {
     val parts = requestLine.split(" ")
     val target = parts.getOrElse(1) { "/" }
     val query = target.substringAfter('?', "").split('&').filter { '=' in it }.associate {
       URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
     }
     val client = socket.inetAddress?.hostAddress.orEmpty()
-    return Request(parts.getOrElse(0) { "GET" }, target.substringBefore('?'), query, headers, client)
+    val loopback = socket.inetAddress?.isLoopbackAddress == true
+    return Request(parts.getOrElse(0) { "GET" }, target.substringBefore('?'), query, headers, client, loopback)
   }
 
   private fun header(status: String, type: String, length: Int) =
@@ -114,5 +138,7 @@ class HttpServer(private val port: Int, private val route: suspend (Request) -> 
   private companion object {
     const val TAG = "HttpServer"
     const val MAX_HEADERS = 64
+    const val MAX_HEAD_BYTES = 16 * 1024
+    const val READ_TIMEOUT_MS = 10_000
   }
 }

@@ -43,8 +43,10 @@ class StreamController(private val app: AppContainer) {
         awaitCancellation()
       }
     } finally {
-      withContext(NonCancellable) { radio.stop() }
-      app.listens.closeIdle(all = true)
+      withContext(NonCancellable) {
+        radio.stop()
+        withContext(Dispatchers.IO) { app.listens.closeIdle(all = true) }
+      }
       app.engine.close()
       app.state.value = StreamState(running = false, stations = app.stations.all.value)
     }
@@ -109,16 +111,24 @@ class StreamController(private val app: AppContainer) {
     }
   }
 
-  /** Tells the listening history which station is on air, and ends listens whose device has gone. */
+  /**
+   * Tells the listening history which station is on air, and ends listens whose device has gone.
+   * Unsaved stations show only their frequency: the name a station broadcasts often scrolls word
+   * by word. The history keeps one entry per frequency, so a saved name that changes (a rename,
+   * or the remembered broadcast name) updates that entry instead of adding one.
+   */
   private suspend fun logListens() = coroutineScope {
     launch {
-      app.state.map { s -> s.radio.frequency?.takeIf { s.radio.on }?.let { f -> s.stationName?.let { "$it ($f)" } ?: "$f FM" } }
+      app.state.map { s ->
+        val f = s.radio.frequency?.takeIf { s.radio.on }
+        f to (f?.let { s.stations.firstOrNull { st -> st.f == it }?.name?.let { name -> "$name ($it)" } ?: "$it FM" } ?: "")
+      }
         .distinctUntilChanged()
-        .collect(app.listens::stationChanged)
+        .collect { (f, label) -> app.listens.stationChanged(f, label) }
     }
     while (true) {
       delay(LISTENS_SWEEP_MS)
-      app.listens.closeIdle()
+      withContext(Dispatchers.IO) { app.listens.closeIdle() }
     }
   }
 

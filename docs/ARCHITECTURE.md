@@ -206,7 +206,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `HttpServer.kt` | A minimal HTTP/1.0 server: `ServerSocket`, one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased, at most 64) and the sender's IP (`Request.client`). No dependencies. |
+| `HttpServer.kt` | A minimal HTTP/1.0 server: `ServerSocket`, one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. No dependencies. |
 | `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. |
 | `AudioStream.kt` | Writes `LiveBuffer` frames to one listener; counts listeners (`listeners` StateFlow). |
 | `DeviceName.kt` | `deviceName(userAgent)`: a short device name such as "Android · Chrome" or "iPhone · Safari" for the listening history. |
@@ -227,18 +227,21 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 The screen is designed as a wall calendar (see `PRODUCT.md` and the direction contract in
 `.impeccable/surfaces/`): one huge numeral for the frequency, hairline regions instead of cards,
 and the listening history as a month grid. Problems lead: a failed check moves to the top of Home
-with its fix, and Home's tab carries a red badge on every page.
+with its fix, and Home's tab carries a red badge on every page. The frame pads for the keyboard
+(so text fields stay above it) and, in landscape, for side nav bars and cutouts, holding pages to
+640dp wide. Typing in progress and the open checks list are saveable, so they survive switching
+pages and rotating.
 
 | File | Role |
 |---|---|
 | `MainActivity.kt` | Collects the state and shows the current page in `AppFrame`. Re-checks device setup on resume. |
 | `Pages.kt` | `Page` (Home, Listening, Stations, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the four pages. Pages switch instantly (no cross-fade, which kept two pages drawing on every frame). Home holds problems, the status leaf and the checks line. |
-| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery and a clock every 30 s while visible) and the actions (start/stop, port, station edits, scan). |
+| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery, addresses and a clock every 30 s while visible, the battery and addresses read on IO) and the actions (start/stop, port, station edits, scan). Its `stream` drops the capture's sound level (`rms`), which the screen never shows: it changes every few seconds and would recompose the whole screen. |
 | `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. |
 | `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (URL, change port), `LogSection` (newest first). |
-| `ListeningCard.kt` | `ListeningSection`: five weeks, Sunday first, each day shaded by minutes listened (last 30 days); tap a day to list its listens. |
+| `ListeningCard.kt` | `ListeningSection`: from the Sunday of the oldest kept day's week to this Saturday (5 or 6 weeks, so all 30 days show), each day shaded by minutes listened; tap a day to list its listens. On a narrow phone the grid widens into the side margins so each day is a 48dp touch target; each day is one TalkBack stop. |
 | `StationsCard.kt` | Collapsible station list: rename, reorder, remove, add a frequency, scan. |
-| `ScreenPreviews.kt` | Compose previews with synthetic data: Home on air (light and dark), a problem state, stopped at font scale 1.3, and the Listening, Stations and Setup pages. Focus is kept out of the previews, since the renderer starts in keyboard mode and would draw a focus fill the phone never shows. The README's app images in `docs/images/app-*.png` come from these: `android preview render app --fqn=com.example.fmstreamer.ui.ScreenPreviewsKt.<Name>`, scaled to 672 px wide. |
+| `ScreenPreviews.kt` | Compose previews with synthetic data: Home on air (light and dark, and at font scale 1.5), a problem state, stopped at font scale 1.3, and the Listening (also on a 360dp phone), Stations and Setup pages. Focus is kept out of the previews, since the renderer starts in keyboard mode and would draw a focus fill the phone never shows. The README's app images in `docs/images/app-*.png` come from these: `android preview render app --fqn=com.example.fmstreamer.ui.ScreenPreviewsKt.<Name>`, scaled to 672 px wide. |
 | `components/Common.kt` | `Section` (title row, content, hairline), `Rule`, `Hint`, `CheckRow`, `IconAction`. |
 | `components/Icons.kt` | The few Material icons the screen uses, built from their paths (no icons library). |
 | `theme/` | Fixed calendar palette (no dynamic color) for day and night, Material color roles mapped onto it, `Calendar.colors` for saffron and the day fills, Barlow Condensed (`res/font`, OFL) for numerals. |
@@ -293,14 +296,22 @@ running. With a Shizuku version that starts itself on boot, no one has to touch 
 `ListenLog` turns audio connections into listens:
 
 - A **device** is the pair (IP address, device name from the User-Agent). Behind a proxy on the
-  phone itself (a connection from `127.0.0.1`, such as Tailscale Serve), the IP comes from
-  `X-Forwarded-For`.
+  phone itself (a loopback connection, such as Tailscale Serve), the IP is the last
+  `X-Forwarded-For` entry: the one the proxy added. Earlier entries come from the client.
 - The page opens a new `/stream` on every station change and reconnect, so a listen stays open
   while its device has at least one connection, and ends **60 s** after its last one closes.
-  `StreamController.logListens()` checks every 10 s and tells the log which station is on air;
-  each open listen collects the stations it heard.
+  `StreamController.logListens()` checks every 10 s (on `Dispatchers.IO`, since ending a listen
+  writes the file) and tells the log which station is on air.
+- **Stations heard:** each listen keeps one entry per frequency change, at most 50. A saved
+  station shows as "Name (91.9)"; an unsaved one only as "91.9 FM", because the name a station
+  broadcasts often scrolls word by word. A rename (or a changed remembered name) updates the
+  entry instead of adding one. Only devices connected at that moment get the new station: one
+  waiting out its 60 s catches up if it reconnects.
 - Listens under 10 s (a browser probing the stream, a page opened and closed) are dropped.
-- Finished listens are appended to `files/listens.jsonl`; entries older than 30 days are removed.
+- Finished listens are appended to `files/listens.jsonl`. When entries older than 30 days need
+  removing, the whole file is rewritten with `AtomicFile`, so a crash part-way can't empty it.
+  Writes happen outside the lock socket threads use; a failed write is logged to the event log
+  and never stops streaming.
 - What a browser can't tell us: Chrome on Android always sends "Android 10; K", so the real
   Android version and phone model are unknown (shown as "Android · Chrome"). MAC addresses and
   Wi-Fi device names aren't readable by apps on Android 10+; the router's client list has them.
