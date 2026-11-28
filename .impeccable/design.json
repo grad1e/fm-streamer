@@ -1,0 +1,575 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T12:28:56+00:00",
+  "title": "Design System: FM Streamer",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Calendar Paper",
+        "canonical": "oklch(97.9% 0.008 91)",
+        "tonalRamp": [
+          "#0c0b0a",
+          "#262523",
+          "#43423e",
+          "#63615d",
+          "#84827d",
+          "#a6a5a1",
+          "#cac9c6",
+          "#efeeec"
+        ]
+      },
+      "paper-deep": {
+        "role": "neutral",
+        "displayName": "Deep Paper",
+        "canonical": "oklch(94.6% 0.015 90)",
+        "tonalRamp": [
+          "#0c0b09",
+          "#262521",
+          "#44423c",
+          "#646159",
+          "#858279",
+          "#a7a59d",
+          "#cbc9c3",
+          "#f0eeeb"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Numeral Ink",
+        "canonical": "oklch(20.5% 0.000 90)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "oklch(45.8% 0.017 85)",
+        "tonalRamp": [
+          "#0c0b09",
+          "#272520",
+          "#45423b",
+          "#656157",
+          "#878278",
+          "#a9a59d",
+          "#ccc9c3",
+          "#f0eeea"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(87.0% 0.018 89)",
+        "tonalRamp": [
+          "#0c0b08",
+          "#272520",
+          "#45423a",
+          "#656157",
+          "#868277",
+          "#a8a59c",
+          "#cbc9c2",
+          "#f0eeea"
+        ]
+      },
+      "faded": {
+        "role": "neutral",
+        "displayName": "Faded",
+        "canonical": "oklch(76.8% 0.019 86)",
+        "tonalRamp": [
+          "#0c0b08",
+          "#272520",
+          "#45423a",
+          "#666156",
+          "#878277",
+          "#a9a59b",
+          "#ccc9c2",
+          "#f0eeea"
+        ]
+      },
+      "almanac-red": {
+        "role": "secondary",
+        "displayName": "Almanac Red",
+        "canonical": "oklch(48.3% 0.196 25)",
+        "tonalRamp": [
+          "#200001",
+          "#4b0308",
+          "#7c1117",
+          "#b02227",
+          "#d84b49",
+          "#f07f78",
+          "#ffafa7",
+          "#ffded9"
+        ]
+      },
+      "on-red": {
+        "role": "secondary",
+        "displayName": "On Red",
+        "canonical": "oklch(100.0% 0.000 90)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "saffron": {
+        "role": "primary",
+        "displayName": "Saffron",
+        "canonical": "oklch(80.8% 0.166 83)",
+        "tonalRamp": [
+          "#160700",
+          "#391e00",
+          "#603900",
+          "#8a5500",
+          "#ae7700",
+          "#c99d43",
+          "#e5c487",
+          "#ffecc5"
+        ]
+      },
+      "on-saffron": {
+        "role": "primary",
+        "displayName": "On Saffron",
+        "canonical": "oklch(20.5% 0.000 90)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "day-low": {
+        "role": "primary",
+        "displayName": "Day Low",
+        "canonical": "oklch(95.5% 0.049 92)",
+        "tonalRamp": [
+          "#0e0b04",
+          "#292517",
+          "#49422d",
+          "#6a6144",
+          "#8c8264",
+          "#ada58d",
+          "#cfc9b7",
+          "#f2eee3"
+        ]
+      },
+      "day-mid": {
+        "role": "primary",
+        "displayName": "Day Mid",
+        "canonical": "oklch(90.5% 0.108 92)",
+        "tonalRamp": [
+          "#110a00",
+          "#2f2400",
+          "#514001",
+          "#755f09",
+          "#978036",
+          "#b6a46c",
+          "#d6c9a0",
+          "#f7eed4"
+        ]
+      },
+      "paper-night": {
+        "role": "neutral",
+        "displayName": "Calendar Paper (night)",
+        "canonical": "oklch(20.9% 0.004 85)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#252524",
+          "#434240",
+          "#62615f",
+          "#838280",
+          "#a6a5a3",
+          "#cac9c7",
+          "#efeeed"
+        ]
+      },
+      "paper-deep-night": {
+        "role": "neutral",
+        "displayName": "Deep Paper (night)",
+        "canonical": "oklch(24.9% 0.006 78)",
+        "tonalRamp": [
+          "#0c0b0a",
+          "#262523",
+          "#43423f",
+          "#63615e",
+          "#84827f",
+          "#a6a5a2",
+          "#cac9c7",
+          "#efeeed"
+        ]
+      },
+      "ink-night": {
+        "role": "neutral",
+        "displayName": "Numeral Ink (night)",
+        "canonical": "oklch(93.7% 0.014 89)",
+        "tonalRamp": [
+          "#0c0b09",
+          "#262521",
+          "#44423c",
+          "#646159",
+          "#85827a",
+          "#a7a59e",
+          "#cbc9c4",
+          "#f0eeeb"
+        ]
+      },
+      "ink-soft-night": {
+        "role": "neutral",
+        "displayName": "Soft Ink (night)",
+        "canonical": "oklch(71.7% 0.018 85)",
+        "tonalRamp": [
+          "#0c0b08",
+          "#272520",
+          "#45423a",
+          "#666157",
+          "#878277",
+          "#a9a59c",
+          "#ccc9c2",
+          "#f0eeea"
+        ]
+      },
+      "rule-night": {
+        "role": "neutral",
+        "displayName": "Hairline (night)",
+        "canonical": "oklch(32.6% 0.011 85)",
+        "tonalRamp": [
+          "#0c0b09",
+          "#262522",
+          "#44423d",
+          "#64615b",
+          "#85827c",
+          "#a7a59f",
+          "#cbc9c5",
+          "#efeeec"
+        ]
+      },
+      "faded-night": {
+        "role": "neutral",
+        "displayName": "Faded (night)",
+        "canonical": "oklch(45.8% 0.014 85)",
+        "tonalRamp": [
+          "#0c0b09",
+          "#272521",
+          "#44423c",
+          "#646159",
+          "#86827a",
+          "#a8a59e",
+          "#cbc9c4",
+          "#f0eeeb"
+        ]
+      },
+      "almanac-red-night": {
+        "role": "secondary",
+        "displayName": "Almanac Red (night)",
+        "canonical": "oklch(71.2% 0.181 23)",
+        "tonalRamp": [
+          "#1f0002",
+          "#49080d",
+          "#78191f",
+          "#ab2b32",
+          "#d25152",
+          "#eb827f",
+          "#ffb1ac",
+          "#ffdfdc"
+        ]
+      },
+      "on-red-night": {
+        "role": "secondary",
+        "displayName": "On Red (night)",
+        "canonical": "oklch(20.9% 0.004 85)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#252524",
+          "#434240",
+          "#62615f",
+          "#838280",
+          "#a6a5a3",
+          "#cac9c7",
+          "#efeeed"
+        ]
+      },
+      "on-saffron-night": {
+        "role": "primary",
+        "displayName": "On Saffron (night)",
+        "canonical": "oklch(20.9% 0.004 85)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#252524",
+          "#434240",
+          "#62615f",
+          "#838280",
+          "#a6a5a3",
+          "#cac9c7",
+          "#efeeed"
+        ]
+      },
+      "day-low-night": {
+        "role": "primary",
+        "displayName": "Day Low (night)",
+        "canonical": "oklch(31.6% 0.043 91)",
+        "tonalRamp": [
+          "#0d0b05",
+          "#292518",
+          "#48422f",
+          "#696148",
+          "#8b8268",
+          "#aca590",
+          "#cec9b9",
+          "#f2eee4"
+        ]
+      },
+      "day-mid-night": {
+        "role": "primary",
+        "displayName": "Day Mid (night)",
+        "canonical": "oklch(45.6% 0.084 89)",
+        "tonalRamp": [
+          "#100a01",
+          "#2e2409",
+          "#4f4018",
+          "#735f2a",
+          "#95804b",
+          "#b4a47a",
+          "#d5c8a9",
+          "#f6eeda"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "numeral-leaf": {
+        "displayName": "Numeral Leaf",
+        "purpose": "The frequency on the leaf; the only display-size text. Auto-sizes 128 to 56sp."
+      },
+      "numeral-fact": {
+        "displayName": "Numeral Fact",
+        "purpose": "The three facts under the leaf."
+      },
+      "numeral-unit": {
+        "displayName": "Numeral Unit",
+        "purpose": "The FM unit beside the frequency, Soft Ink."
+      },
+      "numeral-date": {
+        "displayName": "Numeral Date",
+        "purpose": "Today's date in the top bar."
+      },
+      "numeral-day": {
+        "displayName": "Numeral Day",
+        "purpose": "Month-grid dates."
+      },
+      "numeral-today": {
+        "displayName": "Numeral Today",
+        "purpose": "Today's date in the month grid."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Station name on the leaf."
+      },
+      "title-large": {
+        "displayName": "Title Large",
+        "purpose": "App name in the top bar."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section titles, web addresses."
+      },
+      "title-small": {
+        "displayName": "Title Small",
+        "purpose": "Day heading and listen times."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Leaf sentences, song, check labels."
+      },
+      "body-medium": {
+        "displayName": "Body Medium",
+        "purpose": "Hints."
+      },
+      "body-small": {
+        "displayName": "Body Small",
+        "purpose": "Station sub-lines, log (monospace)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Badges, button text, sound state."
+      },
+      "label-small": {
+        "displayName": "Label Small",
+        "purpose": "Fact captions, weekday initials, day minutes."
+      },
+      "status-chip": {
+        "displayName": "Status Chip",
+        "purpose": "Uppercase on-air state inside its chip only."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "leaf-turn-in",
+        "value": "slideInVertically(tween(320)) from +1/3 height + fadeIn(tween(320))",
+        "purpose": "The new frequency numeral turns up into place when the station changes."
+      },
+      {
+        "name": "leaf-turn-out",
+        "value": "slideOutVertically(tween(220)) to -1/3 height + fadeOut(tween(160))",
+        "purpose": "The old numeral leaves upward, like a torn-off leaf."
+      },
+      {
+        "name": "leaf-turn-cut",
+        "value": "fadeIn(tween(0)) togetherWith fadeOut(tween(0)) when Settings.Global.ANIMATOR_DURATION_SCALE == 0",
+        "purpose": "Reduced motion: an instant cut when system animations are off (read once on first composition)."
+      },
+      {
+        "name": "section-fold",
+        "value": "AnimatedVisibility defaults (expandVertically + fadeIn / shrinkVertically + fadeOut)",
+        "purpose": "Folding regions open and close; Compose scales it with the system animator setting."
+      }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Status Leaf",
+      "kind": "custom",
+      "refersTo": "status-chip-on-air",
+      "description": "Today's leaf: status chip, the giant frequency numeral, station, song, three facts, Start/Stop.",
+      "html": "<section class=\"ds-leaf\"><div class=\"ds-leaf-top\"><span class=\"ds-chip ds-chip-air\"><i></i>ON AIR</span><span class=\"ds-leaf-sound\">Sound coming through</span></div><div class=\"ds-leaf-num\"><span class=\"ds-leaf-freq\">91.9</span><span class=\"ds-leaf-unit\">FM</span></div><div class=\"ds-leaf-station\">MANGO</div><div class=\"ds-leaf-song\">Song title here</div><div class=\"ds-facts\"><div><b>2</b><span>listening now</span></div><div><b>1 h 52 m</b><span>listened today</span></div><div><b>84%</b><span>charging</span></div></div><button class=\"ds-btn-stop\">Stop streaming</button></section>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-leaf{background:var(--paper);color:var(--ink);padding:20px;font-family:Roboto,system-ui,sans-serif;border-bottom:1px solid var(--rule)} .ds-leaf-top{display:flex;align-items:center;justify-content:space-between} .ds-leaf-sound{font-size:14px;font-weight:500;color:var(--ink-soft)} .ds-chip{display:inline-flex;align-items:center;gap:8px;border-radius:4px;padding:5px 10px;font-size:14px;font-weight:700;letter-spacing:1.2px;border:1px solid} .ds-chip-air{background:var(--saffron);border-color:var(--saffron);color:var(--on-saffron)} .ds-chip-air i{width:8px;height:8px;border-radius:50%;background:var(--on-saffron)} .ds-leaf-num{display:flex;align-items:flex-end;margin-top:12px} .ds-leaf-freq{font-family:'Barlow Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:600;font-size:128px;line-height:120px;letter-spacing:-2px;animation:ds-turn 320ms ease-out} .ds-leaf-unit{font-family:'Barlow Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:500;font-size:28px;color:var(--ink-soft);margin:0 0 14px 6px} .ds-leaf-station{font-size:24px;line-height:32px} .ds-leaf-song{font-size:16px;line-height:24px;color:var(--ink-soft);margin-top:4px} .ds-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;border-top:1px solid var(--rule);padding-top:10px;margin-top:18px} .ds-facts b{display:block;font-family:'Barlow Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:600;font-size:30px;line-height:34px} .ds-facts span{font-size:12px;font-weight:500;letter-spacing:.5px;color:var(--ink-soft)} .ds-btn-stop{width:100%;min-height:48px;margin-top:18px;border-radius:999px;background:transparent;color:var(--ink);border:1.5px solid var(--ink);font:500 14px/20px Roboto,system-ui,sans-serif;letter-spacing:.1px;cursor:pointer} .ds-btn-stop:hover{background:var(--paper-deep)} .ds-btn-stop:focus-visible{outline:2px solid var(--ink);outline-offset:2px} @keyframes ds-turn{from{transform:translateY(33%);opacity:0}to{transform:none;opacity:1}} @media (prefers-reduced-motion:reduce){.ds-leaf-freq{animation:none}}"
+    },
+    {
+      "name": "Start Button",
+      "kind": "button",
+      "refersTo": "button-start",
+      "description": "Primary action: full-width ink pill with paper text, 48dp.",
+      "html": "<button class=\"ds-btn-start\">Start streaming</button>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-btn-start{width:100%;min-height:48px;border:none;border-radius:999px;background:var(--ink);color:var(--paper);font:500 14px/20px Roboto,system-ui,sans-serif;letter-spacing:.1px;cursor:pointer} .ds-btn-start:hover{background:#2b2b2b} .ds-btn-start:active{background:#000} .ds-btn-start:focus-visible{outline:2px solid var(--ink);outline-offset:2px}"
+    },
+    {
+      "name": "Status Chips",
+      "kind": "chip",
+      "refersTo": "status-chip-problem",
+      "description": "On-air state stamp: saffron on air, red for a problem, ink outline when idle.",
+      "html": "<div class=\"ds-chips\"><span class=\"ds-chip2 ds-air\"><i></i>ON AIR</span><span class=\"ds-chip2 ds-bad\">NO ANTENNA</span><span class=\"ds-chip2 ds-idle\">STOPPED</span></div>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-chips{display:flex;gap:12px;background:var(--paper);padding:12px} .ds-chip2{display:inline-flex;align-items:center;gap:8px;border-radius:4px;padding:5px 10px;font:700 14px/20px Roboto,system-ui,sans-serif;letter-spacing:1.2px;border:1px solid} .ds-air{background:var(--saffron);border-color:var(--saffron);color:var(--on-saffron)} .ds-air i{width:8px;height:8px;border-radius:50%;background:var(--on-saffron)} .ds-bad{background:var(--red);border-color:var(--red);color:var(--on-red)} .ds-idle{background:transparent;border-color:var(--ink);color:var(--ink)}"
+    },
+    {
+      "name": "Check Rows",
+      "kind": "custom",
+      "refersTo": "check-row",
+      "description": "A met check (ink tick) and a failed one (red warning, detail, red fix pill) in the problems band.",
+      "html": "<div class=\"ds-band\"><div class=\"ds-check\"><span class=\"ds-ic ds-ic-bad\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1,21h22L12,2 1,21zM13,18h-2v-2h2v2zM13,14h-2v-4h2v4z\"/></svg></span><div class=\"ds-check-txt\"><div>Battery use is restricted</div><div class=\"ds-hint\">Android may stop the radio in the background.</div></div><button class=\"ds-btn-fix\">Change</button></div></div><div class=\"ds-check ds-ok\"><span class=\"ds-ic\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z\"/></svg></span><div class=\"ds-check-txt\"><div>Notifications allowed</div></div></div>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-band{background:rgba(179,0,27,.08);padding:8px 20px;border-bottom:1px solid var(--rule)} .ds-check{display:flex;align-items:flex-start;gap:12px;min-height:48px;padding:6px 0;color:var(--ink);font:400 16px/24px Roboto,system-ui,sans-serif;letter-spacing:.5px} .ds-ok{align-items:center;padding:6px 20px;background:var(--paper)} .ds-ic{color:var(--ink);display:flex;padding-top:2px} .ds-ic-bad{color:var(--red)} .ds-check-txt{flex:1} .ds-hint{font-size:14px;line-height:20px;letter-spacing:.2px;color:var(--ink-soft)} .ds-btn-fix{align-self:center;min-height:40px;padding:0 24px;border:none;border-radius:999px;background:var(--red);color:var(--on-red);font:500 14px/20px Roboto,system-ui,sans-serif;cursor:pointer} .ds-btn-fix:hover{filter:brightness(1.1)} .ds-btn-fix:focus-visible{outline:2px solid var(--ink);outline-offset:2px}"
+    },
+    {
+      "name": "Section",
+      "kind": "nav",
+      "refersTo": "section-title-row",
+      "description": "A folding region: 56dp title row with badge and chevron, closed by a hairline.",
+      "html": "<button class=\"ds-section\" aria-expanded=\"false\"><span class=\"ds-section-title\">All checks fine</span><span class=\"ds-section-badge\">4 of 4</span><span class=\"ds-chev\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M16.59,8.59L12,13.17 7.41,8.59 6,10l6,6 6,-6z\"/></svg></span></button>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-section{display:flex;align-items:center;width:100%;min-height:56px;padding:0 20px;background:var(--paper);color:var(--ink);border:none;border-bottom:1px solid var(--rule);cursor:pointer;text-align:left} .ds-section-title{flex:1;font:500 16px/24px Roboto,system-ui,sans-serif;letter-spacing:.2px} .ds-section-badge{font:500 14px/20px Roboto,system-ui,sans-serif;color:var(--ink-soft)} .ds-chev{display:flex;color:var(--ink-soft);margin-left:8px} .ds-section:hover{background:var(--paper-deep)} .ds-section:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}"
+    },
+    {
+      "name": "Month Grid",
+      "kind": "custom",
+      "refersTo": "day-cell",
+      "description": "Listening history as a calendar month: hairline cells shaded by minutes, Sunday red, selected day ink-bordered.",
+      "html": "<div class=\"ds-month\"><div class=\"ds-wk\"><span class=\"ds-sun\">S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div><div class=\"ds-grid\"><button class=\"ds-day ds-sunday\"><b>22</b><em></em></button><button class=\"ds-day ds-low\"><b>23</b><em>20m</em></button><button class=\"ds-day ds-mid\"><b>24</b><em>1h</em></button><button class=\"ds-day ds-full\"><b>25</b><em>2h</em></button><button class=\"ds-day\"><b>26</b><em></em></button><button class=\"ds-day ds-mid ds-sel ds-today\"><b>27</b><em>45m</em></button><button class=\"ds-day ds-out\" disabled><b>28</b><em></em></button></div></div>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-month{background:var(--paper);padding:12px 20px} .ds-wk{display:grid;grid-template-columns:repeat(7,1fr);margin-bottom:4px;font:500 12px/16px Roboto,system-ui,sans-serif;letter-spacing:.5px;color:var(--ink-soft)} .ds-wk span{padding-left:5px} .ds-wk .ds-sun{color:var(--red)} .ds-grid{display:grid;grid-template-columns:repeat(7,1fr);border:1px solid var(--rule)} .ds-day{display:flex;flex-direction:column;justify-content:space-between;min-height:52px;padding:2px 5px 3px;background:transparent;border:none;border-right:1px solid var(--rule);color:var(--ink);cursor:pointer;text-align:left} .ds-day:last-child{border-right:none} .ds-day b{font-family:'Barlow Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:500;font-size:16px} .ds-day em{align-self:flex-end;font:600 12px/16px Roboto,system-ui,sans-serif;font-style:normal} .ds-sunday b{color:var(--red)} .ds-low{background:var(--day-low)} .ds-mid{background:var(--day-mid)} .ds-full{background:var(--saffron);color:var(--on-saffron)} .ds-today b{font-weight:600;font-size:20px} .ds-sel{outline:2px solid var(--ink);outline-offset:-2px} .ds-out{color:var(--faded);cursor:default} .ds-day:not(.ds-out):hover{filter:brightness(.97)} .ds-day:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}"
+    },
+    {
+      "name": "Listening Now Tag",
+      "kind": "chip",
+      "refersTo": "listening-now-tag",
+      "description": "Saffron stamp on a live listen row.",
+      "html": "<div class=\"ds-listen\"><span class=\"ds-time\">9:41 AM</span><span class=\"ds-tag\">Listening now</span></div>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-listen{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:var(--paper);color:var(--ink);font:500 14px/20px Roboto,system-ui,sans-serif} .ds-tag{background:var(--saffron);color:var(--on-saffron);border-radius:4px;padding:2px 8px;font-weight:700;letter-spacing:.1px}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "check-row",
+      "description": "Material 3 outlined field on paper (port, add frequency, rename), ink focus, red error.",
+      "html": "<label class=\"ds-field\"><span>Add frequency (MHz)</span><input placeholder=\"e.g. 91.9\" inputmode=\"decimal\"></label>",
+      "css": ":host{--paper:#FAF8F2;--paper-deep:#F1EDE2;--ink:#171717;--ink-soft:#5C574D;--rule:#D9D4C7;--red:#B3001B;--on-red:#fff;--saffron:#F4B400;--on-saffron:#171717;--day-low:#FCF0CC;--day-mid:#F9DE8A;--faded:#B9B3A6} .ds-field{display:flex;flex-direction:column;gap:4px;padding:12px 20px;background:var(--paper);color:var(--ink-soft);font:400 12px/16px Roboto,system-ui,sans-serif} .ds-field input{height:56px;padding:0 16px;border:1px solid var(--ink-soft);border-radius:4px;background:var(--paper);color:var(--ink);font:400 16px/24px Roboto,system-ui,sans-serif} .ds-field input:hover{border-color:var(--ink)} .ds-field input:focus-visible{outline:none;border:2px solid var(--ink)} .ds-field input:invalid{border-color:var(--red)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Today's Leaf",
+    "overview": "The screen reads like the day's sheet on a Malayalam wall calendar. One huge numeral, the tuned frequency, carries the screen the way the date carries a calendar leaf. Around it sit a few plain facts: the station, the song, who is listening, how long the family listened today, and the battery. Below the leaf, the last 30 days of listening are drawn as the month grid, and tapping a day lists its listens. It is a console for a device that mostly runs on its own, so the calm state is quiet and a broken state is loud.\n\nThe material is paper and print. A warm off-white ground, near-black numerals, and two inks used sparingly: almanac red for problems and Sundays, saffron for on air and for days with listening. Regions are divided by hairline rules, never by cards, tonal containers or shadows. At night the same calendar holds, on warm charcoal paper with bone-colored ink.\n\nThe system deliberately refuses the category default of stacked tonal cards with icon-title-text rows. Density is moderate: a full-bleed column with a 20dp gutter, regions stacked top to bottom, secondary regions folded until asked for.",
+    "keyCharacteristics": [
+      "One giant condensed numeral (the frequency) as the screen's anchor.",
+      "Listening history as a five-week calendar month, shaded by minutes listened.",
+      "Hairline rules between regions; no cards, no elevation, no shadows.",
+      "Red means a problem (or a Sunday); saffron means on air or listened.",
+      "Fixed palette, no wallpaper-derived color; day and night are the same calendar.",
+      "Problems lead the screen with their fix; the leaf steps back by muting its ink."
+    ],
+    "rules": [
+      {
+        "name": "The Two Inks Rule",
+        "body": "Red and saffron carry meaning, never decoration. Red marks something broken (or a Sunday date); saffron marks on air or listening. Everything else is paper and ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Fixed Calendar Rule",
+        "body": "The palette never follows the wallpaper. Night is the same calendar at night (charcoal paper, bone ink), not an inverted or tinted scheme. Saffron keeps one value in both.",
+        "section": "colors"
+      },
+      {
+        "name": "The Full Day Rule",
+        "body": "On a full-saffron day (more than 90 minutes), the date drops Sunday red and takes `on-saffron`, because red on saffron is unreadable.",
+        "section": "colors"
+      },
+      {
+        "name": "The Numerals Only Rule",
+        "body": "Barlow Condensed sets numbers and dates (frequency, facts, top-bar date, day cells) and nothing else. Words stay in Roboto.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Giant Rule",
+        "body": "Only the frequency is display size. No other element competes with it.",
+        "section": "typography"
+      },
+      {
+        "name": "The Hairline Rule",
+        "body": "Regions are separated by a 1dp rule in `rule`, full width, never by a card, a container fill or a shadow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Step Back Rule",
+        "body": "When a problem shows above, the leaf mutes its frequency to Soft Ink. It never uses transparency or a scrim.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do let the frequency be the only display-size element (128sp Barlow Condensed SemiBold, auto-size down to 56sp).",
+      "Do divide regions with a full-width 1dp rule in `rule` and keep every region on the 20dp gutter.",
+      "Do use Barlow Condensed for numbers and dates only, and Roboto for every word.",
+      "Do keep red for problems and Sunday dates, and saffron for on air and listening days.",
+      "Do put a failed check above the leaf with its one-tap fix, and mute the leaf's numeral to Soft Ink while it shows.",
+      "Do cut motion to an instant change when the system's animations are off.",
+      "Do keep 48dp minimum touch targets and spoken labels on icon-only buttons and day cells."
+    ],
+    "donts": [
+      "Don't wrap regions in filled or tonal cards, and don't add elevation or shadows.",
+      "Don't use red or saffron as decoration, and don't set red text on a saffron fill.",
+      "Don't take colors from the wallpaper (no Material dynamic color).",
+      "Don't dim the leaf with transparency or a scrim; mute its ink instead.",
+      "Don't add a second display-size numeral or a second typeface for words."
+    ]
+  }
+}

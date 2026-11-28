@@ -143,8 +143,8 @@ private fun DayCell(
   val sunday = date.dayOfWeek == DayOfWeek.SUNDAY
   val dateColor = when {
     !kept -> cal.faded
-    minutes > 90 -> cal.onSaffron // red on saffron is unreadable, so full days drop the Sunday red
-    sunday -> cal.red
+    minutes > 90 -> cal.onSaffron
+    sunday && minutes == 0L -> cal.red // red only on bare paper: on any fill it drops below 4.5:1 at night
     else -> cal.ink
   }
   val label = DateTimeFormatter.ofPattern("EEEE d MMMM").format(date) +
