@@ -224,15 +224,23 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 ### `ui/`: the app screen (Jetpack Compose)
 
+The screen is designed as a wall calendar (see `PRODUCT.md` and the direction contract in
+`.impeccable/surfaces/`): one huge numeral for the frequency, hairline regions instead of cards,
+and the listening history as a month grid. Problems lead: a failed check moves above everything
+with its fix, and the rest dims.
+
 | File | Role |
 |---|---|
-| `MainActivity.kt` | One screen of cards. Re-checks device setup on resume. |
-| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status is polled every 2 s while visible) and the actions (start/stop, port, station edits, scan). |
-| `StatusCard.kt` | Big on/off status and listener count. |
-| `ListeningCard.kt` | Collapsible listening history: when, how long, device, IP and stations for each listen (newest 30). |
-| `SetupCards.kt` | Address + port, Shizuku, device checks (earphones, unrestricted battery, notifications), Log (collapsible). |
-| `StationsCard.kt` | Collapsible station list: rename, reorder ↑↓, remove, add a frequency, scan. |
-| `components/Common.kt` | `Section`, `Hint`, `Check`, `Pill`, `SymbolButton`. |
+| `MainActivity.kt` | One scrolling column: top bar (name + date), problems, status leaf, checks, listening, stations, web page, log. Re-checks device setup on resume. |
+| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery and a clock every 30 s while visible) and the actions (start/stop, port, station edits, scan). |
+| `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. |
+| `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (URL, change port), `LogSection` (newest first). |
+| `ListeningCard.kt` | `ListeningSection`: five weeks, Sunday first, each day shaded by minutes listened (last 30 days); tap a day to list its listens. |
+| `StationsCard.kt` | Collapsible station list: rename, reorder, remove, add a frequency, scan. |
+| `ScreenPreviews.kt` | Compose previews with synthetic data: on air (light and dark), a problem state, stopped at font scale 1.3. Render with `android preview render app --fqn=...`. |
+| `components/Common.kt` | `Section` (title row, content, hairline), `Rule`, `Hint`, `CheckRow`, `IconAction`. |
+| `components/Icons.kt` | The few Material icons the screen uses, built from their paths (no icons library). |
+| `theme/` | Fixed calendar palette (no dynamic color) for day and night, Material color roles mapped onto it, `Calendar.colors` for saffron and the day fills, Barlow Condensed (`res/font`, OFL) for numerals. |
 
 ### `assets/web/`: the web page
 
