@@ -27,7 +27,8 @@ import com.example.fmstreamer.data.Station
 import com.example.fmstreamer.data.Stations
 import com.example.fmstreamer.ui.components.Hint
 import com.example.fmstreamer.ui.components.Section
-import com.example.fmstreamer.ui.components.SymbolButton
+import com.example.fmstreamer.ui.components.AppIcons
+import com.example.fmstreamer.ui.components.IconAction
 
 /** Edits to the station list, sent to the caller. */
 interface StationActions {
@@ -81,17 +82,17 @@ private fun StationRow(
   onRemove: () -> Unit,
 ) {
   Row(verticalAlignment = Alignment.CenterVertically) {
-    Column(Modifier.weight(1f).clickable(onClick = onEdit)) {
-      Text(s.name ?: "${s.f} FM", fontWeight = FontWeight.Medium)
+    Column(Modifier.weight(1f).clickable(onClickLabel = "Rename", onClick = onEdit).padding(vertical = 6.dp)) {
+      Text(s.name ?: "${s.f} FM", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
       Text(
         s.f + if (s.label != null && s.rds != null) " · broadcasts ${s.rds}" else "",
-        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    SymbolButton("↑", onClick = { onMove(-1) }, enabled = canMoveUp)
-    SymbolButton("↓", onClick = { onMove(+1) }, enabled = canMoveDown)
-    SymbolButton("✎", onClick = onEdit)
-    SymbolButton("✕", onClick = onRemove)
+    IconAction(AppIcons.ArrowUp, "Move ${s.name ?: s.f} up", onClick = { onMove(-1) }, enabled = canMoveUp)
+    IconAction(AppIcons.ArrowDown, "Move ${s.name ?: s.f} down", onClick = { onMove(+1) }, enabled = canMoveDown)
+    IconAction(AppIcons.Edit, "Rename ${s.name ?: s.f}", onClick = onEdit)
+    IconAction(AppIcons.Close, "Remove ${s.name ?: s.f}", onClick = onRemove)
   }
 }
 
@@ -134,7 +135,7 @@ private fun ScanRow(scan: ScanState, canScan: Boolean, onScan: () -> Unit) {
     OutlinedButton(onClick = onScan, enabled = canScan && !scanning) {
       Text(if (scanning) "Scanning…" else "Scan for stations")
     }
-    if (!canScan) Hint("  Needs the radio running")
+    if (!canScan) Hint("Needs the radio running", Modifier.padding(start = 12.dp))
   }
 }
 

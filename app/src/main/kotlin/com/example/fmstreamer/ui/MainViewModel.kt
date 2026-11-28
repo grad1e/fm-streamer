@@ -7,6 +7,7 @@ import com.example.fmstreamer.appContainer
 import com.example.fmstreamer.data.Listen
 import com.example.fmstreamer.data.Station
 import com.example.fmstreamer.radio.FoundStation
+import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.ShizukuStatus
 import com.example.fmstreamer.service.StreamService
 import com.example.fmstreamer.service.StreamState
@@ -42,6 +43,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       delay(2_000)
     }
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.engine.status())
+
+  /** The phone's battery, re-read every 30 s while the screen is visible. */
+  val battery: StateFlow<PhoneBattery.Reading?> = flow {
+    while (true) {
+      emit(app.battery.read())
+      delay(30_000)
+    }
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.battery.read())
+
+  /** The current time, ticking every 30 s, for live durations and today's date. */
+  val now: StateFlow<Long> = flow {
+    while (true) {
+      emit(System.currentTimeMillis())
+      delay(30_000)
+    }
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
 
   /** Earphones (the antenna) plugged in, whether or not streaming runs. */
   val earphones: StateFlow<Boolean> = app.antenna.changes()

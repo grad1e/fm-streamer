@@ -1,65 +1,47 @@
-/*
- * Copyright 2026 The Android Open Source Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package com.example.fmstreamer.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 
-private val DarkColorScheme = darkColorScheme(
-    primary = primaryDark,
-    primaryContainer = primaryContainerDark,
-    secondary = secondaryDark,
-    tertiary = tertiaryDark
-)
+private val LocalCalendarColors = staticCompositionLocalOf { CalendarDay }
 
-private val LightColorScheme = lightColorScheme(
-    primary = primaryLight,
-    primaryContainer = primaryContainerLight,
-    secondary = secondaryLight,
-    tertiary = tertiaryLight
-)
-
-@Composable
-fun FMStreamerTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+/** The calendar palette for parts Material's color roles don't name (saffron, day fills). */
+object Calendar {
+  val colors: CalendarColors
+    @Composable @ReadOnlyComposable get() = LocalCalendarColors.current
 }
 
+private fun CalendarColors.scheme(dark: Boolean): ColorScheme {
+  val base = if (dark) darkColorScheme() else lightColorScheme()
+  return base.copy(
+    primary = ink, onPrimary = paper,
+    primaryContainer = saffron, onPrimaryContainer = onSaffron,
+    secondary = inkSoft, onSecondary = paper,
+    secondaryContainer = dayMid, onSecondaryContainer = ink,
+    tertiary = saffron, onTertiary = onSaffron,
+    background = paper, onBackground = ink,
+    surface = paper, onSurface = ink,
+    surfaceVariant = paperDeep, onSurfaceVariant = inkSoft,
+    surfaceContainerLowest = paper, surfaceContainerLow = paper, surfaceContainer = paperDeep,
+    surfaceContainerHigh = paperDeep, surfaceContainerHighest = paperDeep,
+    outline = inkSoft, outlineVariant = rule,
+    error = red, onError = onRed,
+    inverseSurface = ink, inverseOnSurface = paper,
+  )
+}
+
+/** Fixed palette on purpose (no wallpaper colors): the calendar is the app's identity. */
+@Composable
+fun FMStreamerTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+  val colors = if (darkTheme) CalendarNight else CalendarDay
+  CompositionLocalProvider(LocalCalendarColors provides colors) {
+    MaterialTheme(colorScheme = colors.scheme(darkTheme), typography = Typography, content = content)
+  }
+}

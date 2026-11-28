@@ -12,9 +12,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -27,13 +30,45 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.example.fmstreamer.ui.components.Gutter
+import com.example.fmstreamer.ui.components.Rule
+import com.example.fmstreamer.ui.theme.Numerals
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.fmstreamer.radio.EngineConnection
 import com.example.fmstreamer.ui.theme.FMStreamerTheme
 import com.example.fmstreamer.web.localAddresses
+
+/** The app name and today's date, like the head of a calendar sheet. */
+@Composable
+internal fun PreviewTopBar(now: Long) = TopBar(now)
+
+/** How the rest of the screen steps back while a problem leads. */
+internal fun Modifier.alphaDim() = alpha(0.6f)
+
+@Composable
+private fun TopBar(now: Long) {
+  val date = remember(now / 60_000) {
+    Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM"))
+  }
+  Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
+    Text("FM Streamer", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+    Text(date, style = TextStyle(fontFamily = Numerals, fontWeight = FontWeight.Medium, fontSize = 20.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+  }
+  Rule()
+}
 
 class MainActivity : ComponentActivity() {
   private val viewModel: MainViewModel by viewModels()
@@ -58,6 +93,8 @@ class MainActivity : ComponentActivity() {
     val log by viewModel.log.collectAsStateWithLifecycle()
     val listens by viewModel.listens.collectAsStateWithLifecycle()
     val port by viewModel.port.collectAsStateWithLifecycle()
+    val battery by viewModel.battery.collectAsStateWithLifecycle()
+    val now by viewModel.now.collectAsStateWithLifecycle()
 
     // battery and notification settings change outside the app: re-check on every return
     var resumes by remember { mutableIntStateOf(0) }
@@ -65,41 +102,46 @@ class MainActivity : ComponentActivity() {
       resumes++
       onPauseOrDispose {}
     }
-    val checks = remember(resumes, earphones) { deviceChecks(earphones) }
+    val device = remember(resumes, earphones) { deviceChecks(earphones) }
+    val checks = healthChecks(shizuku, device, healthActions)
+    val problems = checks.filter { !it.ok }
 
-    Column(
-      Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text("FM Streamer", style = MaterialTheme.typography.headlineMedium)
-      StatusCard(stream, onStart = viewModel::startStreaming, onStop = viewModel::stopStreaming)
-      AddressCard(remember(resumes) { localAddresses() }, port, onPortChange = viewModel::setPort)
-      ShizukuCard(
-        shizuku,
-        onOpenShizuku = { packageManager.getLaunchIntentForPackage(EngineConnection.SHIZUKU_PACKAGE)?.let(::startActivity) },
-        onAllow = viewModel::allowShizuku,
-        onRetry = viewModel::retryShizuku,
-        onInstall = {
-          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${EngineConnection.SHIZUKU_PACKAGE}")))
-        },
-      )
-      ChecksCard(
-        checks,
-        onFixBattery = {
-          startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        },
-        onFixNotifications = {
-          if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        },
-      )
-      StationsCard(
-        stations,
-        scan,
-        canScan = stream.running && stream.engineConnected,
-        actions = stationActions,
-      )
-      ListeningCard(listens)
-      LogCard(log)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding()) {
+      TopBar(now)
+      ProblemsBlock(problems)
+      // a problem leads; the rest of the screen steps back until it's fixed
+      Column(if (problems.isEmpty()) Modifier else Modifier.alphaDim()) {
+        StatusLeaf(
+          stream,
+          listenedTodayMs = listenedToday(listens, now),
+          battery = battery,
+          onStart = viewModel::startStreaming,
+          onStop = viewModel::stopStreaming,
+        )
+        ChecksSection(checks)
+        ListeningSection(listens, now)
+        StationsCard(stations, scan, canScan = stream.running && stream.engineConnected, actions = stationActions)
+        AddressSection(remember(resumes) { localAddresses() }, port, onPortChange = viewModel::setPort)
+        LogSection(log)
+      }
+      Spacer(Modifier.height(24.dp))
+    }
+  }
+
+  private val healthActions = object : HealthActions {
+    override fun openShizuku() {
+      packageManager.getLaunchIntentForPackage(EngineConnection.SHIZUKU_PACKAGE)?.let(::startActivity)
+    }
+    override fun allowShizuku() = viewModel.allowShizuku()
+    override fun retryShizuku() = viewModel.retryShizuku()
+    override fun installShizuku() {
+      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${EngineConnection.SHIZUKU_PACKAGE}")))
+    }
+    override fun fixBattery() {
+      startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+    override fun fixNotifications() {
+      if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
   }
 

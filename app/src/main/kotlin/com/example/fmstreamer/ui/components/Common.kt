@@ -1,94 +1,142 @@
 package com.example.fmstreamer.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+
+/** Side margin of every region on the screen. */
+val Gutter = 20.dp
+
+/** The calendar's hairline between regions. */
+@Composable
+fun Rule(modifier: Modifier = Modifier) {
+  HorizontalDivider(modifier, thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+}
 
 /**
- * A titled card. [badge] is a short status shown on the right, coloured by [good]. With
- * [onToggle] the card collapses: tapping the title calls it, and [expanded] decides what shows.
+ * A region of the screen: a title row, its content, and a hairline under it. [badge] is a short
+ * status on the right ([alert] colors it red). With [onToggle] the region folds: the title row
+ * toggles it and [expanded] decides whether the content shows.
  */
 @Composable
 fun Section(
   title: String,
   modifier: Modifier = Modifier,
   badge: String? = null,
-  good: Boolean = true,
+  alert: Boolean = false,
   expanded: Boolean = true,
   onToggle: (() -> Unit)? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  Card(
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    modifier = modifier.fillMaxWidth(),
-  ) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(
-        (if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier).fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        badge?.let {
-          Text(
-            it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-          )
-        }
-        if (onToggle != null) Text(if (expanded) "  ▲" else "  ▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+  Column(modifier.fillMaxWidth()) {
+    val toggle = if (onToggle != null) {
+      Modifier
+        .clickable(role = Role.Button, onClick = onToggle)
+        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+    } else Modifier
+    Row(
+      toggle.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Gutter),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+      badge?.let {
+        Text(
+          it,
+          style = MaterialTheme.typography.labelLarge,
+          color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
-      if (expanded) content()
+      if (onToggle != null) {
+        Icon(
+          if (expanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(start = 8.dp),
+        )
+      }
     }
+    AnimatedVisibility(expanded) {
+      Column(
+        Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) { content() }
+    }
+    Rule()
   }
 }
 
 /** Secondary explanatory text. */
 @Composable
 fun Hint(text: String, modifier: Modifier = Modifier) {
-  Text(text, modifier, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+  Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** A requirement that is met (✅) or not (⚠️, with a button labelled [action] calling [onFix]). */
+/**
+ * One requirement: a check mark when met; otherwise a red warning, what's wrong ([detail]) and,
+ * when there is one, the button that fixes it.
+ */
 @Composable
-fun Check(label: String, ok: Boolean, modifier: Modifier = Modifier, action: String? = "Fix", onFix: () -> Unit = {}) {
-  Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text((if (ok) "✅ " else "⚠️ ") + label, Modifier.weight(1f))
-    if (!ok && action != null) OutlinedButton(onClick = onFix) { Text(action) }
+fun CheckRow(
+  label: String,
+  ok: Boolean,
+  modifier: Modifier = Modifier,
+  detail: String? = null,
+  action: String? = null,
+  onFix: () -> Unit = {},
+) {
+  val colors = MaterialTheme.colorScheme
+  Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(
+      if (ok) AppIcons.Check else AppIcons.Warning,
+      contentDescription = if (ok) "OK" else "Needs attention",
+      tint = if (ok) colors.onSurface else colors.error,
+      modifier = Modifier.size(20.dp).align(if (!ok && detail != null) Alignment.Top else Alignment.CenterVertically).padding(top = if (!ok && detail != null) 2.dp else 0.dp),
+    )
+    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+      Text(label, style = MaterialTheme.typography.bodyLarge)
+      if (!ok && detail != null) Hint(detail)
+    }
+    if (!ok && action != null) {
+      Button(
+        onClick = onFix,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+      ) { Text(action) }
+    }
   }
 }
 
-/** A small rounded label in the surrounding content colour. */
+/** An icon-only button with a spoken label. */
 @Composable
-fun Pill(text: String, modifier: Modifier = Modifier) {
-  val fg = LocalContentColor.current
-  Surface(modifier, shape = RoundedCornerShape(50), color = fg.copy(alpha = 0.15f), contentColor = fg) {
-    Text(text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontSize = 13.sp)
-  }
+fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+  IconButton(onClick = onClick, modifier = modifier, enabled = enabled) { Icon(icon, contentDescription = label) }
 }
 
-/** A compact text button for a single symbol (↑ ↓ ✎ ✕). */
+/** A secondary pill button in ink. */
 @Composable
-fun SymbolButton(symbol: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-  TextButton(onClick = onClick, modifier = modifier, enabled = enabled, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
-    Text(symbol, fontSize = 18.sp)
-  }
+fun InkOutlinedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+  OutlinedButton(onClick = onClick, modifier = modifier, enabled = enabled) { Text(text) }
 }

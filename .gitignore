@@ -37,8 +37,11 @@ google-services.json
 # --- Tools ---------------------------------------------------------------------
 # Claude Code's per-user settings (shared settings in .claude/settings.json stay tracked)
 .claude/settings.local.json
-# Impeccable design-critique snapshots and its live-server folders
-.impeccable/
+# Impeccable: keep the design record (surfaces, design.json), ignore its working files
+.impeccable/*
+!.impeccable/surfaces/
+!.impeccable/design.json
+!.impeccable/config.json
 
 # --- OS and logs ---------------------------------------------------------------
 .DS_Store
