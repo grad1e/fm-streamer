@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.fmstreamer.data.Listen
@@ -65,7 +67,12 @@ private fun PreviewScreen(
 ) {
   FMStreamerTheme {
     val checks = healthChecks(shizuku, device, noActions)
-    Surface(color = MaterialTheme.colorScheme.background) {
+    // The preview renderer starts in keyboard mode and focuses the first focusable item, which
+    // draws a grey focus fill the phone never shows. Keep focus out so the images match the app.
+    Surface(
+      color = MaterialTheme.colorScheme.background,
+      modifier = Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup(),
+    ) {
       AppFrame(page, onPage = {}, problems = checks.count { !it.ok }, listeningNow = state.listeners, now = previewNow) { shown ->
         when (shown) {
           Page.HOME -> HomePage(state, checks, previewListens, previewNow, battery, onStart = {}, onStop = {})

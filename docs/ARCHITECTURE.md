@@ -211,7 +211,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 | `AudioStream.kt` | Writes `LiveBuffer` frames to one listener; counts listeners (`listeners` StateFlow). |
 | `DeviceName.kt` | `deviceName(userAgent)`: a short device name such as "Android · Chrome" or "iPhone · Safari" for the listening history. |
 | `WebAssets.kt` | Serves files from `assets/web/` with a MIME type; caches them; rejects `..`. |
-| `LocalAddresses.kt` | The phone's LAN IPs, shown in the app. |
+| `LocalAddresses.kt` | The phone's LAN IPs, shown on the app's Setup page (`MainViewModel.addresses` reads them on IO every 30 s). |
 
 ### `data/`: saved state
 
@@ -219,7 +219,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 |---|---|
 | `Settings.kt` | `port` (default 8000), `enabled`, `radioWanted`. SharedPreferences `settings`. |
 | `Stations.kt` | The saved station list, custom names, learned RDS names, current station. SharedPreferences `stations`. Frequency helpers: `normalize`, `fromKhz`, `toKhz`. |
-| `EventLog.kt` | Appends to `files/watchdog.log` (trimmed to 500 lines when big); `recent` StateFlow (last 15) for the app's Log card. |
+| `EventLog.kt` | Appends to `files/watchdog.log` (trimmed to 500 lines when big); `recent` StateFlow (last 15) for the Recent events list on the app's Setup page. |
 | `ListenLog.kt` | The listening history: who listened (IP + device), when, for how long, which stations. `files/listens.jsonl`, last 30 days. See [Listening history](#listening-history). |
 
 ### `ui/`: the app screen (Jetpack Compose)
@@ -238,7 +238,7 @@ with its fix, and Home's tab carries a red badge on every page.
 | `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (URL, change port), `LogSection` (newest first). |
 | `ListeningCard.kt` | `ListeningSection`: five weeks, Sunday first, each day shaded by minutes listened (last 30 days); tap a day to list its listens. |
 | `StationsCard.kt` | Collapsible station list: rename, reorder, remove, add a frequency, scan. |
-| `ScreenPreviews.kt` | Compose previews with synthetic data: on air (light and dark), a problem state, stopped at font scale 1.3. Render with `android preview render app --fqn=...`. |
+| `ScreenPreviews.kt` | Compose previews with synthetic data: Home on air (light and dark), a problem state, stopped at font scale 1.3, and the Listening, Stations and Setup pages. Focus is kept out of the previews, since the renderer starts in keyboard mode and would draw a focus fill the phone never shows. The README's app images in `docs/images/app-*.png` come from these: `android preview render app --fqn=com.example.fmstreamer.ui.ScreenPreviewsKt.<Name>`, scaled to 672 px wide. |
 | `components/Common.kt` | `Section` (title row, content, hairline), `Rule`, `Hint`, `CheckRow`, `IconAction`. |
 | `components/Icons.kt` | The few Material icons the screen uses, built from their paths (no icons library). |
 | `theme/` | Fixed calendar palette (no dynamic color) for day and night, Material color roles mapped onto it, `Calendar.colors` for saffron and the day fills, Barlow Condensed (`res/font`, OFL) for numerals. |

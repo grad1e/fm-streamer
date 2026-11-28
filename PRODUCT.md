@@ -58,7 +58,8 @@ Constraints:
 
 - Jetpack Compose with Material 3, following the code rules in AGENTS.md (stateless cards with
   hoisted callbacks and a `modifier` parameter, `collectAsStateWithLifecycle`).
-- Single screen today; no navigation library.
+- Four pages (Home, Listening, Stations, Setup) on a bottom navigation bar; no navigation
+  library.
 - The web page is out of scope for app-screen work and must not change with it.
 - The app must not change phone system settings; checks only link to the system screens.
 

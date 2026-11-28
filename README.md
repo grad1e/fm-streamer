@@ -13,6 +13,20 @@ with a dial, and turn the radio off.
   <img src="docs/images/web-page-dark.png" alt="The same page in dark mode" width="300">
 </p>
 
+The app on the phone is a small console for whoever looks after it. Home answers "is it on air,
+is anything broken" at a glance, and the listening history, stations and setup each have their
+own page.
+
+<p align="center">
+  <img src="docs/images/app-home.png" alt="The app's Home page: an ON AIR tag, a big 91.9 FM, the station and song, 2 listening now, 1 h 20 m listened today, 66% charging, a Stop streaming button and All checks fine" width="200">
+  &nbsp;
+  <img src="docs/images/app-problem.png" alt="Home with problems: a red band saying Shizuku isn't running, with an Open button, and Earphones unplugged; the tag says NO RADIO" width="200">
+  &nbsp;
+  <img src="docs/images/app-listening.png" alt="The Listening page: a calendar of the last 30 days with each day shaded by how long the family listened, and today's listens below with device, IP address and stations" width="200">
+  &nbsp;
+  <img src="docs/images/app-home-dark.png" alt="Home in dark mode" width="200">
+</p>
+
 ## Features
 
 - **Live FM in the browser.** AAC audio at 128 kbps, playable in any modern browser, with
@@ -34,9 +48,12 @@ with a dial, and turn the radio off.
 - **Works with the screen off.** Holds a wake lock only while the radio is on (about 42 mAh per
   hour while streaming on the test phone).
 - **Shows the phone's battery** on the web page, so someone notices before it runs flat.
-- **Listening history** in the app: when each listen started, how long it lasted, the device
-  (such as "iPhone · Safari"), its IP address and the stations heard. Kept on the phone for 30
-  days.
+- **Listening history** in the app: a calendar of the last 30 days shaded by how long the family
+  listened, and for each listen when it started, how long it lasted, the device (such as
+  "iPhone · Safari"), its IP address and the stations heard. Kept on the phone for 30 days.
+- **An app screen that shows problems first.** Home shows whether it's on air, who is listening
+  and the battery. Anything broken (Shizuku stopped, earphones unplugged, battery settings) takes
+  over the top with a one-tap fix. Light and dark themes.
 
 ## Requirements
 
@@ -53,13 +70,13 @@ with a dial, and turn the radio off.
 
 1. Build and install the app (see [Building](#building)).
 2. Install Shizuku and start it, using wireless debugging (see Shizuku's own guide).
-3. Open FM Streamer, tap **Allow** in the Shizuku card, then **Start streaming**.
+3. Open FM Streamer. On **Home**, tap **Allow** next to Shizuku, then **Start streaming**.
 4. Plug in wired earphones.
-5. In the app's **Stations** card, tap **Scan for stations** and add the stations you want.
-6. On another device on the same network, open `http://<phone-ip>:8000`. The app shows the
-   address.
+5. On the app's **Stations** page, tap **Scan for stations** and add the stations you want.
+6. On another device on the same network, open `http://<phone-ip>:8000`. The app's **Setup**
+   page shows the address.
 
-The app's checklist also asks you to set the phone's battery usage to **unrestricted** for this
+The checks on Home also ask you to set the phone's battery usage to **unrestricted** for this
 app and to allow notifications. Both keep it running in the background.
 
 **After a reboot**, the app starts on its own but has no radio until Shizuku is running again.
