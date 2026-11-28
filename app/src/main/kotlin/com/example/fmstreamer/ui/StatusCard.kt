@@ -106,7 +106,7 @@ fun StatusLeaf(
       FrequencyNumeral(numeral, faded = air != Air.ON_AIR || problemShown, modifier = Modifier.weight(1f, fill = false))
       if (air != Air.STOPPED && state.radio.frequency != null) {
         Text(
-          "FM",
+          "MHz",
           style = TextStyle(fontFamily = Numerals, fontWeight = FontWeight.Medium, fontSize = 28.sp),
           color = colors.onSurfaceVariant,
           modifier = Modifier.padding(start = 6.dp, bottom = 14.dp),
@@ -200,7 +200,7 @@ private fun FrequencyNumeral(text: String, faded: Boolean, modifier: Modifier = 
       style = TextStyle(fontFamily = Numerals, fontWeight = FontWeight.SemiBold, fontSize = 128.sp, lineHeight = 120.sp, letterSpacing = (-2).sp, color = color),
       maxLines = 1,
       autoSize = TextAutoSize.StepBased(minFontSize = 56.sp, maxFontSize = 128.sp),
-      modifier = Modifier.semantics { contentDescription = if (value == "Off" || value == "—") value else "$value FM" },
+      modifier = Modifier.semantics { contentDescription = if (value == "Off" || value == "—") value else "$value megahertz" },
     )
   }
 }

@@ -221,7 +221,7 @@ A printed-calendar palette: paper and ink do almost all the work, with two festi
 - **Calendar Paper** (`paper` / `paper-night`): the ground of the whole screen. Material `background`, `surface` and the lower surface containers all resolve to it.
 - **Deep Paper** (`paper-deep` / `paper-deep-night`): a slightly deeper sheet for text fields and the higher surface containers (Material `surfaceVariant`, `surfaceContainer` and above).
 - **Numeral Ink** (`ink` / `ink-night`): all primary text and the numerals. Also Material `primary`, so a filled Material button (Start streaming, Save, Add) is an ink pill with paper text.
-- **Soft Ink** (`ink-soft` / `ink-soft-night`): secondary text, hints, badges, labels, the "FM" unit, the date in the top bar, and the frequency numeral when the leaf steps back. 6.8:1 on day paper, 7.1:1 on night paper. Material `secondary`, `onSurfaceVariant` and `outline`.
+- **Soft Ink** (`ink-soft` / `ink-soft-night`): secondary text, hints, badges, labels, the "MHz" unit, the date in the top bar, and the frequency numeral when the leaf steps back. 6.8:1 on day paper, 7.1:1 on night paper. Material `secondary`, `onSurfaceVariant` and `outline`.
 - **Hairline** (`rule` / `rule-night`): every rule between regions and the month-grid lines. Material `outlineVariant`.
 - **Faded** (`faded` / `faded-night`): dates on the month grid that fall outside the 30 days kept. Decorative only; nothing readable depends on it.
 
@@ -242,7 +242,7 @@ A printed-calendar palette: paper and ink do almost all the work, with two festi
 ### Hierarchy
 - **Leaf numeral** (SemiBold 600, 128sp, line height 120sp, tracking -2sp): the frequency, or "Off" when stopped. Auto-sizes down to 56sp to stay on one line. The only display-size text on the screen.
 - **Fact numeral** (SemiBold 600, 30sp / 34sp): the three facts under the leaf (listening now, listened today, battery).
-- **Unit** (Medium 500, 28sp): the "FM" beside the frequency, in Soft Ink, baseline-aligned 14dp above the numeral's foot.
+- **Unit** (Medium 500, 28sp): the "MHz" beside the frequency, in Soft Ink, baseline-aligned 14dp above the numeral's foot.
 - **Date numerals** (Medium 500, 20sp in the top bar; month-grid days Medium 16sp, today SemiBold 20sp).
 - **Headline** (Roboto Regular, 24sp / 32sp): the station name on the leaf.
 - **Title Large** (Roboto Regular, 22sp / 28sp): "FM Streamer" in the top bar.
@@ -304,7 +304,7 @@ One requirement, quiet when met and loud when not.
 Today's leaf: the on-air state in one look.
 - **Chip row:** the status chip on the left; on the right, when on air, the sound state ("Sound coming through" / "No sound yet") in Label, Soft Ink.
 - **Status chip states:** On air is saffron with an ink dot; No radio and No antenna are almanac red; Stopped and Radio off are an ink outline on paper. Uppercase Bold label, 4dp corners, 5dp by 10dp padding.
-- **Numeral:** the frequency in the leaf numeral style with "FM" beside it, or "Off" when stopped, "—" with no frequency. Ink when on air, Soft Ink otherwise or when a problem shows.
+- **Numeral:** the frequency in the leaf numeral style with "MHz" beside it, or "Off" when stopped, "—" with no frequency. Ink when on air, Soft Ink otherwise or when a problem shows.
 - **Line under it:** the station name in Headline (or a Soft Ink note if the station sends none), the song in Body, Soft Ink; when not on air, one plain sentence saying why.
 - **Facts:** a hairline, then three columns: listening now, listened today, battery. A value stays on one line; at large text it shrinks (down to 16sp) to fit its column rather than wrapping. Battery reads "charging" with a bolt glyph, or turns Almanac Red at 20% or below when not charging.
 - **Start / Stop:** full-width 48dp pill. Start is filled ink with paper text; Stop is transparent with a 1.5dp ink outline.

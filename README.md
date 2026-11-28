@@ -18,7 +18,7 @@ is anything broken" at a glance, and the listening history, stations and setup e
 own page.
 
 <p align="center">
-  <img src="docs/images/app-home.png" alt="The app's Home page: an ON AIR tag, a big 91.9 FM, the station and song, 2 listening now, 1 h 20 m listened today, 66% charging, a Stop streaming button and All checks fine" width="200">
+  <img src="docs/images/app-home.png" alt="The app's Home page: an ON AIR tag, a big 91.9 MHz, the station and song, 2 listening now, 1 h 20 m listened today, 66% charging, a Stop streaming button and All checks fine" width="200">
   &nbsp;
   <img src="docs/images/app-problem.png" alt="Home with problems: a red band saying Shizuku isn't running, with an Open button, and Earphones unplugged; the tag says NO RADIO" width="200">
   &nbsp;

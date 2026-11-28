@@ -361,7 +361,7 @@
       },
       "numeral-unit": {
         "displayName": "Numeral Unit",
-        "purpose": "The FM unit beside the frequency, Soft Ink."
+        "purpose": "The MHz unit beside the frequency, Soft Ink."
       },
       "numeral-date": {
         "displayName": "Numeral Date",
