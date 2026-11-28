@@ -174,7 +174,8 @@ class ListenLog(context: Context, private val log: EventLog) {
       end = j.getLong("end"),
       device = j.optString("device"),
       address = j.optString("address"),
-      stations = List(stations.length()) { stations.getString(it) },
+      // older entries named unsaved stations "91.9 FM"; show them like new ones
+      stations = List(stations.length()) { stations.getString(it).replace(OLD_UNIT, "$1 MHz") },
     )
   }
 
@@ -187,5 +188,6 @@ class ListenLog(context: Context, private val log: EventLog) {
     const val DAY_MS = 24 * 60 * 60 * 1000L
     /** Stations kept per listen; more changes than this in one listen aren't recorded. */
     const val MAX_STATIONS = 50
+    val OLD_UNIT = Regex("""^(\d{2,3}\.\d) FM$""")
   }
 }

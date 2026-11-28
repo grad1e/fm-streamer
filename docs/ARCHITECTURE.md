@@ -304,7 +304,8 @@ running. With a Shizuku version that starts itself on boot, no one has to touch 
   `StreamController.logListens()` checks every 10 s (on `Dispatchers.IO`, since ending a listen
   writes the file) and tells the log which station is on air.
 - **Stations heard:** each listen keeps one entry per frequency change, at most 50. A saved
-  station shows as "Name (91.9)"; an unsaved one only as "91.9 FM", because the name a station
+  station shows as "Name (91.9)"; an unsaved one only as "91.9 MHz" (entries saved before as "91.9 FM" are
+  shown the same way), because the name a station
   broadcasts often scrolls word by word. A rename (or a changed remembered name) updates the
   entry instead of adding one. Only devices connected at that moment get the new station: one
   waiting out its 60 s catches up if it reconnects.

@@ -113,7 +113,7 @@ class StreamController(private val app: AppContainer) {
 
   /**
    * Tells the listening history which station is on air, and ends listens whose device has gone.
-   * Unsaved stations show only their frequency: the name a station broadcasts often scrolls word
+   * Unsaved stations show only their frequency ("91.9 MHz"): the name a station broadcasts often scrolls word
    * by word. The history keeps one entry per frequency, so a saved name that changes (a rename,
    * or the remembered broadcast name) updates that entry instead of adding one.
    */
@@ -121,7 +121,7 @@ class StreamController(private val app: AppContainer) {
     launch {
       app.state.map { s ->
         val f = s.radio.frequency?.takeIf { s.radio.on }
-        f to (f?.let { s.stations.firstOrNull { st -> st.f == it }?.name?.let { name -> "$name ($it)" } ?: "$it FM" } ?: "")
+        f to (f?.let { s.stations.firstOrNull { st -> st.f == it }?.name?.let { name -> "$name ($it)" } ?: "$it MHz" } ?: "")
       }
         .distinctUntilChanged()
         .collect { (f, label) -> app.listens.stationChanged(f, label) }

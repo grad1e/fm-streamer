@@ -86,7 +86,7 @@ private fun StationRow(
 ) {
   Row(verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).clickable(onClickLabel = "Rename", onClick = onEdit).padding(vertical = 6.dp)) {
-      Text(s.name ?: "${s.f} FM", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+      Text(s.name ?: "${s.f} MHz", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
       Text(
         s.f + if (s.label != null && s.rds != null) " · broadcasts ${s.rds}" else "",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
