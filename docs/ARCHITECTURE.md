@@ -178,7 +178,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 | File | Role |
 |---|---|
 | `FmEngine.kt` | **Runs in the engine process.** Tuner, Unisoc audio path, `AudioRecord` capture thread, PCM pipe, RDS, scan. Plain threads and `synchronized`, no coroutines. |
-| `EngineConnection.kt` | Binds `FmEngine` through Shizuku; `engine` StateFlow; `ShizukuStatus` for the UI. |
+| `EngineConnection.kt` | Binds `FmEngine` through Shizuku; `engine` StateFlow; `ShizukuStatus` for the UI. The engine is only bound while streaming, so with streaming off Shizuku counts as fine when it is running and allowed; "connecting" only shows while streaming waits for the engine. |
 | `RadioController.kt` | The app-side API for the radio: `start`, `stop`, `restart`, `turnOn/turnOff(reason)`, `tune`, `step(±1)`, `scan`, `refresh`. Every call is a `suspend` function behind one `Mutex`, so radio commands never overlap. Publishes `status: StateFlow<RadioStatus>`. |
 | `Antenna.kt` | Are wired earphones plugged in? `changes()` is a `callbackFlow` over `AudioDeviceCallback`. |
 | `PhoneBattery.kt` | Battery percent and charging state, read from the sticky `ACTION_BATTERY_CHANGED` broadcast (no permission needed). |

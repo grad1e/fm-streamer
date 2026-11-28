@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import rikka.shizuku.Shizuku
 
 /** Where Shizuku stands, for the app screen and the notification. */
+/** [ACTIVE]: running and allowed (and connected, while streaming). [CONNECTING]: streaming, engine not bound yet. */
 enum class ShizukuStatus { ACTIVE, CONNECTING, NEEDS_PERMISSION, NOT_RUNNING, NOT_INSTALLED }
 
 /**
@@ -53,9 +54,14 @@ class EngineConnection(private val context: Context) {
     return true
   }
 
+  /**
+   * [ShizukuStatus.ACTIVE] means ready: running and allowed. The engine is only bound while
+   * streaming ([open]), so with streaming off a missing engine is normal, not "connecting".
+   */
   fun status(): ShizukuStatus = when {
     _engine.value != null -> ShizukuStatus.ACTIVE
     running() && !allowed() -> ShizukuStatus.NEEDS_PERMISSION
+    running() && !open -> ShizukuStatus.ACTIVE
     running() -> ShizukuStatus.CONNECTING
     context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) != null -> ShizukuStatus.NOT_RUNNING
     else -> ShizukuStatus.NOT_INSTALLED
