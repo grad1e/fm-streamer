@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fmstreamer.data.Listen
 import com.example.fmstreamer.data.Station
+import com.example.fmstreamer.service.DayData
 import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.service.StreamState
 import com.example.fmstreamer.ui.components.AppIcons
@@ -222,8 +223,8 @@ fun HomePage(
 }
 
 @Composable
-fun ListeningPage(listens: List<Listen>, now: Long, modifier: Modifier = Modifier) {
-  ListeningSection(listens, now, modifier)
+fun ListeningPage(listens: List<Listen>, now: Long, dataDays: Map<String, DayData>, modifier: Modifier = Modifier) {
+  ListeningSection(listens, now, dataDays, modifier)
 }
 
 @Composable

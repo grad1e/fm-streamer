@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fmstreamer.data.Listen
+import com.example.fmstreamer.service.DayData
 import com.example.fmstreamer.ui.components.Gutter
 import com.example.fmstreamer.ui.components.Hint
 import com.example.fmstreamer.ui.components.Rule
@@ -66,17 +67,19 @@ fun listenedToday(listens: List<Listen>, now: Long): Long = perDay(listens, now)
 
 /**
  * The listening history drawn as a wall-calendar month: five weeks, Sunday first, each day
- * shaded by how long the family listened. Tap a day to list its listens below.
+ * shaded by how long the family listened. Tap a day to see, below, how long they listened, the
+ * data the phone used that day ([dataDays], keyed yyyy-MM-dd), and the day's listens.
  */
 @Composable
-fun ListeningSection(listens: List<Listen>, now: Long, modifier: Modifier = Modifier) {
+fun ListeningSection(listens: List<Listen>, now: Long, dataDays: Map<String, DayData>, modifier: Modifier = Modifier) {
   val today = localDate(now)
   var selected by rememberSaveable(today) { mutableStateOf(today.toEpochDay()) }
   val days = remember(listens, now) { perDay(listens, now) }
   val months = listOf(gridStart(today), today).map { MONTH_SHORT.format(it) }.distinct().joinToString(" – ")
   Section(months, modifier, badge = "last 30 days") {
     MonthGrid(today, days, LocalDate.ofEpochDay(selected), onSelect = { selected = it.toEpochDay() })
-    DayListens(LocalDate.ofEpochDay(selected), today, listens, now)
+    val day = LocalDate.ofEpochDay(selected)
+    DayListens(day, today, listens, now, dataDays[day.toString()])
   }
 }
 
@@ -212,9 +215,12 @@ private fun DayCell(
   }
 }
 
-/** The selected day's listens, newest first. */
+/**
+ * The selected day: its totals in the Home page's three-fact style (listened, mobile data, Wi-Fi;
+ * a dash where no data use was recorded), then its listens, newest first.
+ */
 @Composable
-private fun DayListens(day: LocalDate, today: LocalDate, listens: List<Listen>, now: Long) {
+private fun DayListens(day: LocalDate, today: LocalDate, listens: List<Listen>, now: Long, data: DayData?) {
   val ofDay = remember(listens, day) { listens.filter { localDate(it.start) == day } }
   val heading = when (day) {
     today -> "Today"
@@ -222,9 +228,11 @@ private fun DayListens(day: LocalDate, today: LocalDate, listens: List<Listen>, 
     else -> DAY_LONG.format(day)
   }
   Column(Modifier.padding(top = 8.dp)) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-      Text(heading, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-      if (ofDay.isNotEmpty()) Hint(durationShort(ofDay.sumOf { it.lengthMs(now) }))
+    Text(heading, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Fact(if (ofDay.isEmpty()) "–" else durationShort(ofDay.sumOf { it.lengthMs(now) }), "listened", Modifier.weight(1f))
+      Fact(data?.let { bytesShort(it.mobileBytes) } ?: "–", "mobile data", Modifier.weight(1f))
+      Fact(data?.let { bytesShort(it.wifiBytes) } ?: "–", "Wi-Fi", Modifier.weight(1f))
     }
     Rule()
     if (ofDay.isEmpty()) Hint("Nobody listened.", Modifier.padding(top = 10.dp))

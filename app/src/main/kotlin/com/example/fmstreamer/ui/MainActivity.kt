@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     val now by viewModel.now.collectAsStateWithLifecycle()
     val addresses by viewModel.addresses.collectAsStateWithLifecycle()
     val dataUse by viewModel.dataUse.collectAsStateWithLifecycle()
+    val dataDays by viewModel.dataDays.collectAsStateWithLifecycle()
     val tailnet by viewModel.tailnet.collectAsStateWithLifecycle()
     val tailnetAction by viewModel.tailnetAction.collectAsStateWithLifecycle()
 
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
     AppFrame(page, onPage = { page = it }, problems = problems, listeningNow = stream.listeners, now = now) { shown ->
       when (shown) {
         Page.HOME -> HomePage(stream, checks, listens, now, battery, dataUse, viewModel::startStreaming, viewModel::stopStreaming)
-        Page.LISTENING -> ListeningPage(listens, now)
+        Page.LISTENING -> ListeningPage(listens, now, dataDays)
         Page.STATIONS -> StationsPage(
           stations, scan,
           scanBlocked = when {

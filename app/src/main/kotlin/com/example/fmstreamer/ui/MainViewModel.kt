@@ -11,6 +11,7 @@ import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.ShizukuStatus
 import com.example.fmstreamer.service.StreamService
 import com.example.fmstreamer.service.DataUse
+import com.example.fmstreamer.service.DayData
 import com.example.fmstreamer.service.StreamState
 import com.example.fmstreamer.web.TailnetStatus
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   /** The app's network use: speed now and today's totals (zero on a new day until it streams). */
   val dataUse: StateFlow<DataUse> = combine(app.dataMeter.use, now) { use, _ -> use.forToday() }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.dataMeter.use.value.forToday())
+
+  /** Data use per day (yyyy-MM-dd) for the Listening calendar, today's running totals included. */
+  val dataDays: StateFlow<Map<String, DayData>> = app.dataMeter.days
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
   /** The phone's Wi-Fi addresses, where the page is on the home network (none on mobile data). */
   val addresses: StateFlow<List<String>> = app.network.wifiAddresses()
