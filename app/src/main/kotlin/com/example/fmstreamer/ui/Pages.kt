@@ -241,12 +241,23 @@ fun SetupPage(
   tailnetAction: TailnetAction,
   onSignIn: () -> Unit,
   onSignOut: () -> Unit,
+  familyKey: String?,
+  publicAddress: String,
+  familyActions: FamilyLinkActions,
   log: List<String>,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier) {
     AddressSection(addresses, port, onPortChange)
     TailscaleSection(tailnet, tailnetAction, onSignIn, onSignOut)
+    FamilyLinkSection(familyKey, publicAddress, familyActions.newKey, familyActions.setAddress, familyActions.share)
     LogSection(log)
   }
 }
+
+/** What the Family link section can do. */
+class FamilyLinkActions(
+  val newKey: () -> Unit,
+  val setAddress: (String) -> Unit,
+  val share: (String) -> Unit,
+)

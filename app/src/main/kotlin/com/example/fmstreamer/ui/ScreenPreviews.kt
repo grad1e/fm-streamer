@@ -94,6 +94,8 @@ private fun PreviewScreen(
             listOf("192.168.1.20"), 8000, onPortChange = {},
             tailnet = com.example.fmstreamer.web.TailnetStatus(state = "Running", dnsName = "fm-radio.example.ts.net", ip = "100.64.0.7", account = "owner@example.com"),
             tailnetAction = TailnetAction(), onSignIn = {}, onSignOut = {},
+            familyKey = "PREVIEW-not-a-real-key", publicAddress = "radio.example.com",
+            familyActions = FamilyLinkActions({}, {}, {}),
             log = listOf("2026-11-28T17:22:58 Shizuku engine connected", "2026-11-28T17:23:10 a listener connected"),
           )
         }

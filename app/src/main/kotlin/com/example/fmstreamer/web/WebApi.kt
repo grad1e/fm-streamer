@@ -7,6 +7,8 @@ import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.RadioController
 import com.example.fmstreamer.service.StreamState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -22,6 +24,7 @@ import org.json.JSONObject
  *   GET  /status         JSON state (station, song, station list, phone battery and network)
  *   GET  /art.png?f=93.5 the lock-screen picture for a station; /icon.png?size=180 the page's icon
  *   POST /tune?f=93.5, /next, /prev, /restart, /radio/on, /radio/off
+ * From the internet, all but a few plain files need the family key (see [FamilyGate]).
  */
 class WebApi(
   private val assets: WebAssets,
@@ -32,8 +35,11 @@ class WebApi(
   private val state: StateFlow<StreamState>,
   /** A player connected: turn the radio on if it was off. */
   private val onListener: suspend () -> Unit,
+  /** The family key, which requests from the internet need. */
+  private val familyKey: StateFlow<String?>,
 ) {
   private val artwork = Artwork()
+  private val gate = FamilyGate(familyKey, assets)
 
   /**
    * A station's picture for the lock screen: its frequency on flaps, its name under them. Only for
@@ -63,13 +69,14 @@ class WebApi(
 
   private fun png(bytes: ByteArray) = Response.Body("image/png", bytes, headers = mapOf("Cache-Control" to "max-age=3600"))
 
-  suspend fun route(req: Request): Response = when {
-    req.path == "/stream" -> probe(req) ?: stream(req)
+  suspend fun route(req: Request): Response = gate.check(req) ?: when {
+    // the key this request was let in with, read with no pause after the check
+    req.path == "/stream" -> probe(req) ?: stream(req, if (req.loopback) familyKey.value else null)
     req.path == "/status" -> Response.json(statusJson(state.value))
     req.path == "/art.png" -> art(req)
     req.path == "/icon.png" -> size(req)?.let { icon(it) } ?: Response.notFound
     req.method == "POST" -> post(req) ?: Response.notFound
-    else -> assets.get(req.path) ?: Response.notFound
+    else -> assets.get(req.path)?.let { withHeaders(it, gate.renewal(req)) } ?: Response.notFound
   }
 
   /**
@@ -91,14 +98,27 @@ class WebApi(
     )
   }
 
-  private fun stream(req: Request) = Response.Stream("audio/aac") { out ->
+  /** [letInWith]: the family key a request from the internet was let in with; null on the home Wi-Fi. */
+  private fun stream(req: Request, letInWith: String?) = Response.Stream("audio/aac") { out ->
     onListener()
     val key = listens.connected(clientAddress(req), deviceName(req.headers["user-agent"]))
     val started = System.currentTimeMillis()
     // One line per player connection, to see what each browser opens (adb logcat -s WebApi).
     Log.i(TAG, "stream open: $key range=${req.headers["range"]} ua=${req.headers["user-agent"]}")
     try {
-      audio.send(out, req.query["mark"]?.toLongOrNull())
+      val mark = req.query["mark"]?.toLongOrNull()
+      if (req.loopback) {
+        // from the internet: a new family key cuts this listener off too, not just new requests,
+        // also one made while this stream was starting (turning the radio on takes a few seconds)
+        coroutineScope {
+          val sending = launch { audio.send(out, mark) }
+          val watch = launch { familyKey.first { it != letInWith }; sending.cancel() }
+          sending.join()
+          watch.cancel()
+        }
+      } else {
+        audio.send(out, mark)
+      }
     } finally {
       listens.disconnected(key)
       Log.i(TAG, "stream closed: $key after ${(System.currentTimeMillis() - started) / 1000} s")
@@ -134,6 +154,9 @@ class WebApi(
     val forwarded = req.headers["x-forwarded-for"]?.substringAfterLast(',')?.trim()?.takeIf { it.isNotEmpty() }
     return if (forwarded != null && req.loopback) forwarded else direct
   }
+
+  private fun withHeaders(body: Response.Body, headers: Map<String, String>) =
+    if (headers.isEmpty()) body else Response.Body(body.type, body.bytes, body.status, body.headers + headers)
 
   private fun ok(b: Boolean) = Response.json("""{"ok":$b}""")
 

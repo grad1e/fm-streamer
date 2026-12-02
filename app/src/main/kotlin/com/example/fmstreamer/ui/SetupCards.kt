@@ -177,6 +177,84 @@ fun TailscaleSection(
   }
 }
 
+/** The family link: the full address with the family key, or only its end until the domain is known. */
+fun familyLink(address: String, key: String): String =
+  if (address.isBlank()) "/?key=$key" else "https://$address/?key=$key"
+
+/**
+ * The family link, which opens the page from the internet: make it, share it, or replace it when
+ * it may have leaked (the old one stops working at once). The domain is typed in once, since the
+ * reverse proxy that gives the page its domain is outside the app.
+ */
+@Composable
+fun FamilyLinkSection(
+  key: String?,
+  address: String,
+  onNewKey: () -> Unit,
+  onAddressChange: (String) -> Unit,
+  onShare: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var confirmNew by rememberSaveable { mutableStateOf(false) }
+  Section("Family link", modifier, badge = if (key == null) "not made" else null) {
+    if (key == null) {
+      Hint("From the internet, the page only opens with this link. Until you make it, the page is closed to the internet. On the home Wi-Fi it works without a link.")
+      Button(onClick = onNewKey) { Text("Make a family link") }
+    } else {
+      Column {
+        SelectionContainer { Text(familyLink(address, key), style = MaterialTheme.typography.titleMedium) }
+        Hint("Send it to the family. Each phone opens it once and is then let in. Home Wi-Fi needs no link.")
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = { onShare(familyLink(address, key)) }, enabled = address.isNotBlank()) { Text("Share link") }
+        OutlinedButton(onClick = { confirmNew = true }) { Text("New link") }
+      }
+    }
+    DomainField(address, onAddressChange)
+  }
+  if (confirmNew) {
+    AlertDialog(
+      onDismissRequest = { confirmNew = false },
+      title = { Text("Make a new family link?") },
+      text = { Text("The old link stops working at once. Everyone using it from the internet, the family too, is cut off until they open the new link.") },
+      confirmButton = { TextButton(onClick = { confirmNew = false; onNewKey() }) { Text("Make new link") } },
+      dismissButton = { TextButton(onClick = { confirmNew = false }) { Text("Cancel") } },
+    )
+  }
+}
+
+/** The page's domain, for the family link. Accepts a pasted address and keeps only the domain. */
+@Composable
+private fun DomainField(current: String, onSave: (String) -> Unit) {
+  var text by rememberSaveable(current) { mutableStateOf(current) }
+  val value = text.trim().removePrefix("https://").removePrefix("http://").substringBefore('/')
+  val valid = value.isEmpty() || DOMAIN.matches(value)
+  val changed = valid && value != current
+  val focus = LocalFocusManager.current
+  val save = {
+    if (changed) onSave(value)
+    focus.clearFocus()
+  }
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    OutlinedTextField(
+      value = text,
+      onValueChange = { text = it.take(253) },
+      label = { Text("Your domain") },
+      singleLine = true,
+      isError = !valid,
+      supportingText = { Text(if (valid) "Where the page opens from the internet, such as radio.example.com." else "Type a domain such as radio.example.com.") },
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+      keyboardActions = KeyboardActions(onDone = { save() }),
+      modifier = Modifier.weight(1f),
+    )
+    Button(onClick = save, enabled = changed, modifier = Modifier.padding(start = 12.dp, top = 8.dp).heightIn(min = 48.dp)) {
+      Text("Save")
+    }
+  }
+}
+
+private val DOMAIN = Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:\\d{1,5})?")
+
 /** Where the web page is on the home Wi-Fi, and the port it uses, editable in place. */
 @Composable
 fun AddressSection(addresses: List<String>, port: Int, onPortChange: (Int) -> Unit, modifier: Modifier = Modifier) {

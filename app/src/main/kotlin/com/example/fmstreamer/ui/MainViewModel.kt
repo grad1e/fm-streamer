@@ -126,6 +126,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun stopStreaming() = StreamService.stop(getApplication())
   fun setPort(port: Int) = app.settings.setPort(port)
 
+  val familyKey: StateFlow<String?> = app.settings.familyKey
+  val publicAddress: StateFlow<String> = app.settings.publicAddress
+
+  fun newFamilyKey() {
+    app.settings.newFamilyKey()
+    app.log.add("New family link made; the old one stopped working")
+  }
+
+  fun setPublicAddress(address: String) = app.settings.setPublicAddress(address)
+
   fun allowShizuku() = app.engine.requestPermission()
   fun retryShizuku() { app.engine.bindIfNeeded() }
 

@@ -105,3 +105,6 @@ body.playing .st small.playing{display:block}
 /* stations, the dial and previous/next only while listening */
 body:not(.listening) #stations,body:not(.listening) .dialwrap{display:none}
 body:not(.listening) .step{visibility:hidden}
+/* the private page, for visitors from the internet without the family link */
+.private h1{margin-bottom:0}
+.private p{margin:10px auto 0;max-width:30ch}

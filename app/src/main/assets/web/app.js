@@ -316,7 +316,10 @@ function artFor(s) {
 }
 async function refresh() {
   try {
-    status = await (await fetch('/status', { cache: 'no-store' })).json();
+    const r = await fetch('/status', { cache: 'no-store' });
+    // the family link was replaced: load the page again, which then says the radio is private
+    if (r.status === 401) { location.reload(); return; }
+    status = await r.json();
     render();
     if (!changing && !status.ok) hint('The radio phone needs attention.', true);
     else if (!changing && status.antenna === false) {

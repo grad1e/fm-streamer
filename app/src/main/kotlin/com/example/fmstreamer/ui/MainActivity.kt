@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
     val dataDays by viewModel.dataDays.collectAsStateWithLifecycle()
     val tailnet by viewModel.tailnet.collectAsStateWithLifecycle()
     val tailnetAction by viewModel.tailnetAction.collectAsStateWithLifecycle()
+    val familyKey by viewModel.familyKey.collectAsStateWithLifecycle()
+    val publicAddress by viewModel.publicAddress.collectAsStateWithLifecycle()
 
     // battery and notification settings change outside the app: re-check on every return
     var resumes by remember { mutableIntStateOf(0) }
@@ -87,6 +89,7 @@ class MainActivity : ComponentActivity() {
         Page.SETUP -> SetupPage(
           addresses, port, viewModel::setPort,
           tailnet, tailnetAction, onSignIn = { viewModel.signIn(::openUrl) }, onSignOut = viewModel::signOut,
+          familyKey, publicAddress, familyActions,
           log,
         )
       }
@@ -109,6 +112,15 @@ class MainActivity : ComponentActivity() {
       if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
   }
+
+  private val familyActions = FamilyLinkActions(
+    newKey = { viewModel.newFamilyKey() },
+    setAddress = { viewModel.setPublicAddress(it) },
+    share = { link ->
+      val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+      runCatching { startActivity(Intent.createChooser(send, "Share the family link")) }
+    },
+  )
 
   private fun openUrl(url: String) {
     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
