@@ -68,7 +68,9 @@ If `listeners` is above 0, ask before installing, restarting, or turning the rad
   - Rethrow `CancellationException` when catching broad exceptions.
   - Wrap blocking sockets and pipes in `closeOnCancel(...)`; blocking calls ignore cancellation.
   - Do binder calls on `Dispatchers.IO`.
-  - Expose state as `StateFlow`.
+  - Expose state (anything with a current value) as `StateFlow`. A derived flow becomes a
+    `StateFlow` with `stateIn`, seeded with a real starting value, not an empty placeholder.
+    Use `SharedFlow` or `Channel` only for one-off events.
 - **Radio commands go through `RadioController`** (one `Mutex`), never straight to the engine.
 - **Compose:** stateless cards with hoisted callbacks and a `modifier` parameter; collect flows
   with `collectAsStateWithLifecycle`.
