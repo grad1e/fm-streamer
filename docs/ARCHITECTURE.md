@@ -226,9 +226,9 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `HttpServer.kt` | A minimal HTTP/1.0 server: one `ServerSocket` per address it is given (never all networks), one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. No dependencies. |
-| `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. |
-| `AudioStream.kt` | Writes `LiveBuffer` frames to one listener until the format changes; counts listeners (`listeners` StateFlow). |
+| `HttpServer.kt` | A minimal HTTP/1.0 server: one `ServerSocket` per address it is given (never all networks), one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. `Response.Body` can carry extra headers (such as `Content-Range`). No dependencies. |
+| `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. Answers Safari's `Range: bytes=0-1` check on `/stream` with just those bytes (`probe`), so it isn't counted as a listener. |
+| `AudioStream.kt` | Writes `LiveBuffer` frames to one listener until the format changes; counts listeners (`listeners` StateFlow: open stream connections, so a station change briefly counts a device twice while its old and new players overlap). `sample(n)`: the first n bytes of recent audio, for range checks. |
 | `DeviceName.kt` | `deviceName(userAgent)`: a short device name such as "Android · Chrome" or "iPhone · Safari" for the listening history. |
 | `WebAssets.kt` | Serves files from `assets/web/` with a MIME type; caches them; rejects `..`. |
 | `LocalAddresses.kt` | `wifiAddresses()`: the phone's IPv4 addresses on Wi-Fi (not mobile data, not a VPN), where the server listens and what the Setup page and notification show; `LOOPBACK` (127.0.0.1). `PhoneNetwork.wifiAddresses()` is the same as a flow that follows Wi-Fi changes. |
@@ -391,7 +391,7 @@ because of `closeOnCancel`.
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/`, `/app.js`, … | Files from `assets/web/` |
-| GET | `/stream[?mark=N]` | Endless `audio/aac` (ADTS; AAC-LC on Wi-Fi, HE-AAC on mobile data). Turns the radio on if it was off. Ends when the phone switches between Wi-Fi and mobile data. |
+| GET | `/stream[?mark=N]` | Endless `audio/aac` (ADTS; AAC-LC on Wi-Fi, HE-AAC on mobile data). Turns the radio on if it was off. Ends when the phone switches between Wi-Fi and mobile data. A request with a bounded `Range` (`bytes=0-1`, which Safari sends before it plays) gets `206 Partial Content` with just those bytes of recent audio and isn't counted as a listener; before this, every iPhone counted twice and pulled the stream twice. With no audio yet (radio off) it's served as a normal stream. Each stream logs its open and close (`adb logcat -s WebApi`). |
 | GET | `/status` | JSON, below |
 | POST | `/tune?f=93.5` | Tune; `{"ok":true,"mark":N}` |
 | POST | `/next`, `/prev` | Next or previous saved station; same answer as `/tune` |

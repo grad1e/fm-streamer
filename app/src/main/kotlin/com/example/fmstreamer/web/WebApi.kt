@@ -1,5 +1,7 @@
 package com.example.fmstreamer.web
 
+import android.util.Log
+
 import com.example.fmstreamer.data.ListenLog
 import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.RadioController
@@ -29,18 +31,43 @@ class WebApi(
   private val onListener: suspend () -> Unit,
 ) {
   suspend fun route(req: Request): Response = when {
-    req.path == "/stream" -> Response.Stream("audio/aac") { out ->
-      onListener()
-      val key = listens.connected(clientAddress(req), deviceName(req.headers["user-agent"]))
-      try {
-        audio.send(out, req.query["mark"]?.toLongOrNull())
-      } finally {
-        listens.disconnected(key)
-      }
-    }
+    req.path == "/stream" -> probe(req) ?: stream(req)
     req.path == "/status" -> Response.json(statusJson(state.value))
     req.method == "POST" -> post(req) ?: Response.notFound
     else -> assets.get(req.path) ?: Response.notFound
+  }
+
+  /**
+   * Safari (iPhone, Mac) asks for a small byte range ("Range: bytes=0-1") before it plays, then
+   * opens the real stream. Streaming endlessly to that check made every iPhone count as two
+   * listeners and use twice the data, so it gets just the bytes it asked for, as the HTTP standard
+   * expects for a range, and isn't counted. Null: not such a check, or no audio yet (the radio is
+   * off), in which case it's served as a normal stream as before.
+   */
+  private suspend fun probe(req: Request): Response? {
+    val m = BOUNDED_RANGE.matchEntire(req.headers["range"]?.trim() ?: return null) ?: return null
+    val start = m.groupValues[1].toLongOrNull() ?: return null
+    val end = m.groupValues[2].toLongOrNull()?.takeIf { it >= start } ?: return null
+    val bytes = audio.sample((end - start + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) ?: return null
+    Log.i(TAG, "stream range check: ${req.headers["range"]} answered with ${bytes.size} bytes")
+    return Response.Body(
+      "audio/aac", bytes, "206 Partial Content",
+      mapOf("Content-Range" to "bytes $start-${start + bytes.size - 1}/*"),
+    )
+  }
+
+  private fun stream(req: Request) = Response.Stream("audio/aac") { out ->
+    onListener()
+    val key = listens.connected(clientAddress(req), deviceName(req.headers["user-agent"]))
+    val started = System.currentTimeMillis()
+    // One line per player connection, to see what each browser opens (adb logcat -s WebApi).
+    Log.i(TAG, "stream open: $key range=${req.headers["range"]} ua=${req.headers["user-agent"]}")
+    try {
+      audio.send(out, req.query["mark"]?.toLongOrNull())
+    } finally {
+      listens.disconnected(key)
+      Log.i(TAG, "stream closed: $key after ${(System.currentTimeMillis() - started) / 1000} s")
+    }
   }
 
   private suspend fun post(req: Request): Response? = when (req.path) {
@@ -99,5 +126,8 @@ class WebApi(
 
   private companion object {
     const val OTHERS_WAIT_MS = 3_000L
+    const val TAG = "WebApi"
+    /** A byte range with an end ("bytes=0-1"): a player's check, not a request to play. */
+    val BOUNDED_RANGE = Regex("bytes=(\\d+)-(\\d+)")
   }
 }

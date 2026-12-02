@@ -30,7 +30,13 @@ data class Request(
 )
 
 sealed interface Response {
-  class Body(val type: String, val bytes: ByteArray, val status: String = "200 OK") : Response
+  class Body(
+    val type: String,
+    val bytes: ByteArray,
+    val status: String = "200 OK",
+    /** Extra headers, such as Content-Range. */
+    val headers: Map<String, String> = emptyMap(),
+  ) : Response
   /** A long-running response (the audio stream), written until the listener goes away. */
   class Stream(val type: String, val write: suspend (OutputStream) -> Unit) : Response
 
@@ -93,7 +99,7 @@ class HttpServer(
         val out = socket.getOutputStream()
         when (val response = route(request)) {
           is Response.Body -> {
-            out.write(header(response.status, response.type, response.bytes.size))
+            out.write(header(response.status, response.type, response.bytes.size, response.headers))
             out.write(response.bytes)
             out.flush()
           }
@@ -155,8 +161,9 @@ class HttpServer(
     return Request(parts.getOrElse(0) { "GET" }, target.substringBefore('?'), query, headers, client, loopback)
   }
 
-  private fun header(status: String, type: String, length: Int) =
+  private fun header(status: String, type: String, length: Int, extra: Map<String, String>) =
     ("HTTP/1.0 $status\r\nContent-Type: $type\r\nContent-Length: $length\r\n" +
+      extra.entries.joinToString("") { (k, v) -> "$k: $v\r\n" } +
       "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").toByteArray()
 
   private companion object {

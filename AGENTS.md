@@ -85,7 +85,7 @@ If `listeners` is above 0, ask before installing, restarting, or turning the rad
 ### Debugging
 
 ```bash
-adb logcat -s FmEngine AacEncoder EngineConnection HttpServer
+adb logcat -s FmEngine AacEncoder EngineConnection HttpServer WebApi
 ```
 
 ```bash
