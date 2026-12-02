@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -138,18 +139,28 @@ private class Reorder {
   var key by mutableStateOf<String?>(null)
   var offset by mutableFloatStateOf(0f)
   var target by mutableIntStateOf(-1)
-  /** The order just dropped, shown until the saved list catches up. */
-  var dropped by mutableStateOf<List<Station>?>(null)
+  /** Which way the finger last moved (-1 up, +1 down, 0 not yet): auto-scroll only follows it. */
+  var heading = 0
+  /** The frequencies in the order just dropped, shown until the saved list catches up. */
+  var dropped by mutableStateOf<List<String>?>(null)
   val heights = mutableStateMapOf<String, Int>()
   /** Each row's top in the window, before the drag moves it. */
   val tops = HashMap<String, Float>()
+  /** The shown order and the tick, for the gesture code; set after each composition is applied. */
   var order: List<Station> = emptyList()
   var onTick: () -> Unit = {}
 
-  val from get() = order.indexOfFirst { it.f == key }
+  val from get() = indexIn(order)
+  private fun indexIn(list: List<Station>) = list.indexOfFirst { it.f == key }
   val draggedHeight get() = key?.let { heights[it] } ?: 0
 
-  fun start(f: String) { key = f; offset = 0f; target = from }
+  fun start(f: String) { key = f; offset = 0f; heading = 0; target = from }
+
+  /** The finger moved by [dy]: remember its direction, then move the row. */
+  fun fingerBy(dy: Float) {
+    if (dy != 0f) heading = if (dy < 0) -1 else 1
+    moveBy(dy)
+  }
 
   /** Moves the dragged row by [dy], within the list, and ticks when its drop place changes. */
   fun moveBy(dy: Float) {
@@ -173,9 +184,9 @@ private class Reorder {
     return t
   }
 
-  /** How far row [i] steps aside to make room. */
-  fun shift(i: Int): Int {
-    val a = from
+  /** How far row [i] of the shown [list] steps aside to make room. */
+  fun shift(list: List<Station>, i: Int): Int {
+    val a = indexIn(list)
     if (a < 0 || i == a) return 0
     return when (i) {
       in (a + 1)..target -> -draggedHeight
@@ -191,11 +202,23 @@ private class Reorder {
     val b = target
     cancel()
     if (a < 0 || b < 0 || a == b) return null
-    dropped = order.toMutableList().apply { add(b, removeAt(a)) }
+    dropped = order.map { it.f }.toMutableList().apply { add(b, removeAt(a)) }
     return f to (b - a)
   }
 
-  fun cancel() { key = null; offset = 0f; target = -1 }
+  fun cancel() { key = null; offset = 0f; target = -1; heading = 0 }
+
+  /**
+   * [stations] in the dropped order while the save catches up. Dropped only applies while it
+   * holds exactly the saved stations, so a save that never lands (the list changed under it)
+   * can't leave a stale order on screen.
+   */
+  fun shown(stations: List<Station>): List<Station> {
+    val d = dropped ?: return stations
+    if (d.size != stations.size || d.toSet() != stations.map { it.f }.toSet()) return stations
+    val byF = stations.associateBy { it.f }
+    return d.map { byF.getValue(it) }
+  }
 }
 
 /**
@@ -209,9 +232,11 @@ private fun StationList(stations: List<Station>, editing: String?, onEdit: (Stri
   val drag = remember { Reorder() }
   val haptics = LocalHapticFeedback.current
   LaunchedEffect(stations) { drag.dropped = null }
-  val order = drag.dropped ?: stations
-  drag.order = order
-  drag.onTick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+  val order = drag.shown(stations)
+  SideEffect {
+    drag.order = order
+    drag.onTick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+  }
   AutoScroll(drag)
 
   Column(Modifier.fillMaxWidth()) {
@@ -219,7 +244,7 @@ private fun StationList(stations: List<Station>, editing: String?, onEdit: (Stri
       key(s.f) {
         val isDragged = s.f == drag.key
         // Rows glide aside while dragging, and snap into their new places on the drop.
-        val shown by animateIntAsState(drag.shift(i), if (drag.key == null) snap() else spring(), label = "make room")
+        val shown by animateIntAsState(drag.shift(order, i), if (drag.key == null) snap() else spring(), label = "make room")
         val measured = Modifier
           .onSizeChanged { drag.heights[s.f] = it.height }
           .onGloballyPositioned { drag.tops[s.f] = it.positionInWindow().y }
@@ -255,7 +280,7 @@ private fun StationList(stations: List<Station>, editing: String?, onEdit: (Stri
                     },
                     onDragEnd = { drag.finish()?.let { (f, delta) -> actions.move(f, delta) } },
                     onDragCancel = { drag.cancel() },
-                    onVerticalDrag = { change, dy -> change.consume(); drag.moveBy(dy) },
+                    onVerticalDrag = { change, dy -> change.consume(); drag.fingerBy(dy) },
                   )
                 } finally {
                   // The gesture stopped without an end or cancel (the row left, the list changed).
@@ -273,7 +298,11 @@ private fun StationList(stations: List<Station>, editing: String?, onEdit: (Stri
   }
 }
 
-/** Scrolls the page while the dragged row is held near its top or bottom edge. */
+/**
+ * Scrolls the page while the dragged row is held near its top or bottom edge, but only toward
+ * the edge the finger last moved to: grabbing a row that already sits near an edge doesn't
+ * start the page moving.
+ */
 @Composable
 private fun AutoScroll(drag: Reorder) {
   val page = LocalPageViewport.current ?: return
@@ -289,8 +318,8 @@ private fun AutoScroll(drag: Reorder) {
       val top = (drag.tops[key] ?: continue) + drag.offset
       val view = page.bounds
       val speed = when {
-        top < view.top + edge -> -fastest * ((view.top + edge - top) / edge).coerceAtMost(1f)
-        top + h > view.bottom - edge -> fastest * ((top + h - view.bottom + edge) / edge).coerceAtMost(1f)
+        drag.heading < 0 && top < view.top + edge -> -fastest * ((view.top + edge - top) / edge).coerceAtMost(1f)
+        drag.heading > 0 && top + h > view.bottom - edge -> fastest * ((top + h - view.bottom + edge) / edge).coerceAtMost(1f)
         else -> 0f
       }
       if (speed == 0f) continue

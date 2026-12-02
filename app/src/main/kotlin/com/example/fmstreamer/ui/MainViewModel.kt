@@ -108,7 +108,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   /** Data use per day (yyyy-MM-dd) for the Listening calendar, today's running totals included. */
   val dataDays: StateFlow<Map<String, DayData>> = app.dataMeter.days
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
   /** The phone's Wi-Fi addresses, where the page is on the home network (none on mobile data). */
   val addresses: StateFlow<List<String>> = app.network.wifiAddresses()
