@@ -39,7 +39,25 @@ class AudioStream(private val live: LiveBuffer) {
     }
   }
 
+  /**
+   * The first [length] bytes of recent audio (at most [MAX_SAMPLE_BYTES]), for a player that asks
+   * for a small byte range before it plays; null when there's no audio yet (the radio is off).
+   */
+  suspend fun sample(length: Int): ByteArray? {
+    val want = length.coerceIn(1, MAX_SAMPLE_BYTES)
+    val out = java.io.ByteArrayOutputStream()
+    var n = live.next - BURST_FRAMES
+    while (out.size() < want) {
+      val (got, frame) = live.get(n, SAMPLE_WAIT_MS) ?: return null
+      out.write(frame)
+      n = got + 1
+    }
+    return out.toByteArray().copyOf(want)
+  }
+
   private companion object {
+    const val MAX_SAMPLE_BYTES = 64 * 1024
+    const val SAMPLE_WAIT_MS = 2_000L
     /** Recent audio sent to a new player so it starts straight away (~2 s). */
     const val BURST_FRAMES = 2 * LiveBuffer.FRAMES_PER_SECOND
     const val WAIT_MS = 5_000L

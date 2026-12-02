@@ -40,6 +40,14 @@ private val previewListens: List<Listen> = buildList {
     }
 }
 
+private val previewDataDays: Map<String, com.example.fmstreamer.service.DayData> =
+  java.time.Instant.ofEpochMilli(previewNow).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { today ->
+    mapOf(
+      today.toString() to com.example.fmstreamer.service.DayData(8_400_000, 62_200_000),
+      today.minusDays(1).toString() to com.example.fmstreamer.service.DayData(41_000_000, 3_000_000),
+    )
+  }
+
 private val noActions = object : HealthActions {
   override fun openShizuku() = Unit
   override fun allowShizuku() = Unit
@@ -80,12 +88,14 @@ private fun PreviewScreen(
             com.example.fmstreamer.service.DataUse(sendingKbps = 66, mobileTodayBytes = 41_900_000, wifiTodayBytes = 312_000_000, onMobile = true),
             onStart = {}, onStop = {},
           )
-          Page.LISTENING -> ListeningPage(previewListens, previewNow)
-          Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, canScan = true, actions = noStationActions)
+          Page.LISTENING -> ListeningPage(previewListens, previewNow, previewDataDays)
+          Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, scanBlocked = null, actions = noStationActions)
           Page.SETUP -> SetupPage(
             listOf("192.168.1.20"), 8000, onPortChange = {},
             tailnet = com.example.fmstreamer.web.TailnetStatus(state = "Running", dnsName = "fm-radio.example.ts.net", ip = "100.64.0.7", account = "owner@example.com"),
             tailnetAction = TailnetAction(), onSignIn = {}, onSignOut = {},
+            familyKey = "PREVIEW-not-a-real-key", publicAddress = "radio.example.com",
+            familyActions = FamilyLinkActions({}, {}, {}),
             log = listOf("2026-11-28T17:22:58 Shizuku engine connected", "2026-11-28T17:23:10 a listener connected"),
           )
         }

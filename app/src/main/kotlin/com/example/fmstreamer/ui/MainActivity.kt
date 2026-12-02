@@ -56,8 +56,11 @@ class MainActivity : ComponentActivity() {
     val now by viewModel.now.collectAsStateWithLifecycle()
     val addresses by viewModel.addresses.collectAsStateWithLifecycle()
     val dataUse by viewModel.dataUse.collectAsStateWithLifecycle()
+    val dataDays by viewModel.dataDays.collectAsStateWithLifecycle()
     val tailnet by viewModel.tailnet.collectAsStateWithLifecycle()
     val tailnetAction by viewModel.tailnetAction.collectAsStateWithLifecycle()
+    val familyKey by viewModel.familyKey.collectAsStateWithLifecycle()
+    val publicAddress by viewModel.publicAddress.collectAsStateWithLifecycle()
 
     // battery and notification settings change outside the app: re-check on every return
     var resumes by remember { mutableIntStateOf(0) }
@@ -73,11 +76,20 @@ class MainActivity : ComponentActivity() {
     AppFrame(page, onPage = { page = it }, problems = problems, listeningNow = stream.listeners, now = now) { shown ->
       when (shown) {
         Page.HOME -> HomePage(stream, checks, listens, now, battery, dataUse, viewModel::startStreaming, viewModel::stopStreaming)
-        Page.LISTENING -> ListeningPage(listens, now)
-        Page.STATIONS -> StationsPage(stations, scan, canScan = stream.running && stream.engineConnected, actions = stationActions)
+        Page.LISTENING -> ListeningPage(listens, now, dataDays)
+        Page.STATIONS -> StationsPage(
+          stations, scan,
+          scanBlocked = when {
+            !stream.running -> "Turn the radio on to scan"
+            !stream.engineConnected -> "The radio needs attention (see Home)"
+            else -> null
+          },
+          actions = stationActions,
+        )
         Page.SETUP -> SetupPage(
           addresses, port, viewModel::setPort,
           tailnet, tailnetAction, onSignIn = { viewModel.signIn(::openUrl) }, onSignOut = viewModel::signOut,
+          familyKey, publicAddress, familyActions,
           log,
         )
       }
@@ -100,6 +112,15 @@ class MainActivity : ComponentActivity() {
       if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
   }
+
+  private val familyActions = FamilyLinkActions(
+    newKey = { viewModel.newFamilyKey() },
+    setAddress = { viewModel.setPublicAddress(it) },
+    share = { link ->
+      val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+      runCatching { startActivity(Intent.createChooser(send, "Share the family link")) }
+    },
+  )
 
   private fun openUrl(url: String) {
     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

@@ -11,6 +11,7 @@ import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.ShizukuStatus
 import com.example.fmstreamer.service.StreamService
 import com.example.fmstreamer.service.DataUse
+import com.example.fmstreamer.service.DayData
 import com.example.fmstreamer.service.StreamState
 import com.example.fmstreamer.web.TailnetStatus
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +106,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val dataUse: StateFlow<DataUse> = combine(app.dataMeter.use, now) { use, _ -> use.forToday() }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.dataMeter.use.value.forToday())
 
+  /** Data use per day (yyyy-MM-dd) for the Listening calendar, today's running totals included. */
+  val dataDays: StateFlow<Map<String, DayData>> = app.dataMeter.days
+
   /** The phone's Wi-Fi addresses, where the page is on the home network (none on mobile data). */
   val addresses: StateFlow<List<String>> = app.network.wifiAddresses()
     .map { list -> list.mapNotNull { it.hostAddress } }
@@ -121,6 +125,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun startStreaming() = StreamService.start(getApplication())
   fun stopStreaming() = StreamService.stop(getApplication())
   fun setPort(port: Int) = app.settings.setPort(port)
+
+  val familyKey: StateFlow<String?> = app.settings.familyKey
+  val publicAddress: StateFlow<String> = app.settings.publicAddress
+
+  fun newFamilyKey() {
+    app.settings.newFamilyKey()
+    app.log.add("New family link made; the old one stopped working")
+  }
+
+  fun setPublicAddress(address: String) = app.settings.setPublicAddress(address)
 
   fun allowShizuku() = app.engine.requestPermission()
   fun retryShizuku() { app.engine.bindIfNeeded() }

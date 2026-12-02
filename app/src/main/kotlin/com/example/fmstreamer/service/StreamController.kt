@@ -63,7 +63,7 @@ class StreamController(private val app: AppContainer) {
    * are separate so Wi-Fi coming and going doesn't cut off listeners who come through Tailscale.
    */
   private suspend fun serve() = coroutineScope {
-    val api = WebApi(app.webAssets, app.audio, radio, app.battery, app.listens, app.state, ::onListener)
+    val api = WebApi(app.webAssets, app.audio, radio, app.battery, app.listens, app.state, ::onListener, app.settings.familyKey)
     launch { serveOn(api, flowOf(listOf(LOOPBACK)), "this phone") }
     launch { serveOn(api, app.network.wifiAddresses(), "Wi-Fi") }
   }

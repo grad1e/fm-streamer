@@ -1,6 +1,8 @@
 package com.example.fmstreamer.data
 
 import android.content.Context
+import android.util.Base64
+import java.security.SecureRandom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +36,36 @@ class Settings(context: Context) {
     _radioWanted.value = on
   }
 
+  private val _familyKey = MutableStateFlow(prefs.getString("familyKey", null))
+
+  /**
+   * The family key: the page only answers requests from the internet (through the in-app
+   * Tailscale node) that carry it, from the family link or the cookie that link leaves. Null until
+   * the owner makes one: until then the page is closed to the internet. Never log it.
+   */
+  val familyKey: StateFlow<String?> = _familyKey.asStateFlow()
+
+  /** Makes a new family key; the old one stops working at once. */
+  fun newFamilyKey(): String {
+    val bytes = ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) }
+    val key = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    prefs.edit().putString("familyKey", key).apply()
+    _familyKey.value = key
+    return key
+  }
+
+  private val _publicAddress = MutableStateFlow(prefs.getString("publicAddress", "") ?: "")
+
+  /** The page's own domain (such as radio.example.com), typed in by the owner, for the family link. */
+  val publicAddress: StateFlow<String> = _publicAddress.asStateFlow()
+
+  fun setPublicAddress(address: String) {
+    prefs.edit().putString("publicAddress", address).apply()
+    _publicAddress.value = address
+  }
+
   companion object {
     const val DEFAULT_PORT = 8000
+    private const val KEY_BYTES = 18 // 144 random bits, 24 characters
   }
 }

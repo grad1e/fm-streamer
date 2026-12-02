@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.LocalDate
 
 /** How much data the phone uses: its upload speed now, and today's totals per network. */
@@ -32,6 +34,9 @@ data class DataUse(
   fun forToday(): DataUse = if (day == today()) this else copy(mobileTodayBytes = 0, wifiTodayBytes = 0, day = today())
 }
 
+/** One day's data use, sent plus received. */
+data class DayData(val mobileBytes: Long, val wifiBytes: Long)
+
 private fun today() = LocalDate.now().toString()
 
 /**
@@ -41,16 +46,31 @@ private fun today() = LocalDate.now().toString()
  * loopback interface's own counters are taken off. The phone is
  * used only as the radio, so the whole-device numbers are the stream plus Tailscale, and what
  * the SIM is billed for. Today's totals are kept per network, saved, and start again at
- * midnight.
+ * midnight; each finished day's totals go into a history of the last [KEEP_DAYS] days for the
+ * Listening calendar.
  */
 class DataMeter(context: Context, private val network: PhoneNetwork) {
   private val prefs = context.getSharedPreferences("data_use", Context.MODE_PRIVATE)
+  private val history = MutableStateFlow(savedHistory()) // before _use: saved() may add to it
   private val _use = MutableStateFlow(saved())
   val use: StateFlow<DataUse> = _use.asStateFlow()
 
+  private val _days = MutableStateFlow(daysOf(history.value, _use.value))
+  /** Data use per day (yyyy-MM-dd), the last [KEEP_DAYS] days, today's running totals included. */
+  val days: StateFlow<Map<String, DayData>> = _days.asStateFlow()
+
+  /** Changes [_use], and [days] with it. */
+  private fun updateUse(change: (DataUse) -> DataUse) {
+    _use.update(change)
+    _days.value = daysOf(history.value, _use.value)
+  }
+
+  private fun daysOf(h: Map<String, DayData>, u: DataUse): Map<String, DayData> =
+    if (u.mobileTodayBytes + u.wifiTodayBytes > 0) h + (u.day to DayData(u.mobileTodayBytes, u.wifiTodayBytes)) else h
+
   /** Samples the counters until cancelled. The counters are binder calls, so this runs on IO. */
   suspend fun run() = withContext(Dispatchers.IO) {
-    launch { network.mobileData().collect { on -> _use.update { it.copy(onMobile = on) } } }
+    launch { network.mobileData().collect { on -> updateUse { it.copy(onMobile = on) } } }
     var lastTotal = total() ?: return@withContext
     var lastMobile = mobile() ?: return@withContext
     var lastSent = sent() ?: return@withContext
@@ -71,7 +91,7 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
         lastTotal = total; lastMobile = mobile; lastSent = sent; lastAt = at
 
         rollOver()
-        _use.update {
+        updateUse {
           it.copy(
             sendingKbps = kbps.toInt(),
             mobileTodayBytes = it.mobileTodayBytes + usedMobile,
@@ -83,7 +103,7 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
     } finally {
       withContext(NonCancellable) {
         save()
-        _use.update { it.copy(sendingKbps = null) }
+        updateUse { it.copy(sendingKbps = null) }
       }
     }
   }
@@ -103,7 +123,8 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
   /** Starts today's totals again when the day has changed. */
   private fun rollOver() {
     if (_use.value.day == today()) return
-    _use.update { it.forToday() }
+    archive(_use.value)
+    updateUse { it.forToday() }
     save()
   }
 
@@ -114,7 +135,31 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
 
   private fun saved(): DataUse {
     val day = prefs.getString(DAY, null) ?: return DataUse()
-    return DataUse(mobileTodayBytes = prefs.getLong(MOBILE, 0), wifiTodayBytes = prefs.getLong(WIFI, 0), day = day).forToday()
+    val use = DataUse(mobileTodayBytes = prefs.getLong(MOBILE, 0), wifiTodayBytes = prefs.getLong(WIFI, 0), day = day)
+    if (day == today()) return use
+    archive(use) // saved on an earlier day (the phone wasn't streaming at midnight)
+    return use.forToday()
+  }
+
+  /** Puts a finished day's totals into the history, drops days past [KEEP_DAYS], and saves it. */
+  private fun archive(use: DataUse) {
+    if (use.mobileTodayBytes + use.wifiTodayBytes == 0L) return
+    val oldest = LocalDate.now().minusDays(KEEP_DAYS - 1).toString() // yyyy-MM-dd sorts as text
+    history.update { h ->
+      (h + (use.day to DayData(use.mobileTodayBytes, use.wifiTodayBytes))).filterKeys { it >= oldest }
+    }
+    val json = JSONObject()
+    history.value.forEach { (day, d) -> json.put(day, JSONArray().put(d.mobileBytes).put(d.wifiBytes)) }
+    prefs.edit().putString(HISTORY, json.toString()).apply()
+  }
+
+  /** The saved history; a day that can't be read is skipped, not the whole history. */
+  private fun savedHistory(): Map<String, DayData> {
+    val json = runCatching { JSONObject(prefs.getString(HISTORY, null) ?: return emptyMap()) }.getOrElse { return emptyMap() }
+    val oldest = LocalDate.now().minusDays(KEEP_DAYS - 1).toString()
+    return json.keys().asSequence().filter { it >= oldest }.mapNotNull { day ->
+      runCatching { json.getJSONArray(day).let { day to DayData(it.getLong(0), it.getLong(1)) } }.getOrNull()
+    }.toMap()
   }
 
   private companion object {
@@ -126,5 +171,8 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
     const val DAY = "day"
     const val MOBILE = "mobile"
     const val WIFI = "wifi"
+    const val HISTORY = "history"
+    /** As long as the listening history ([com.example.fmstreamer.data.ListenLog] keeps 30 days). */
+    const val KEEP_DAYS = 30L
   }
 }

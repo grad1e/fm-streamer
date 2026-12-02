@@ -6,7 +6,7 @@ const STOP = '<path fill="currentColor" d="M6 6h12v12H6z"/>';
 function makePlayer() {
   const a = new Audio();
   a.preload = 'none';
-  a.addEventListener('playing', () => { if (a === audio) soundOn(true); if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
+  a.addEventListener('playing', () => { if (a === audio) { soundOn(true); setMeta(); } if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
   ['waiting', 'stalled', 'pause', 'emptied', 'error'].forEach(ev => a.addEventListener(ev, () => { if (a === audio) soundOn(false); }));
   a.addEventListener('error', () => { if (a === audio && want && !changing) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
   a.addEventListener('ended', () => { if (a === audio && want && !changing) setTimeout(connect, 1000); });
@@ -35,7 +35,44 @@ function hint(text, bad, spin) {
   h.className = 'hint' + (bad ? ' bad' : '');
   h.innerHTML = (spin ? '<span class="spin"></span>' : '') + text;
 }
-function nameOf(s) { return s && s.name ? s.name : 'Station'; }
+// The frequency on split-flap tiles. Tiles whose character changed flip once (not while the dial
+// is being dragged, where they just follow the finger).
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function setFlaps(text, animate) {
+  const box = $('flaps');
+  text = text || '--.-';
+  if (box.dataset.text === text) return;
+  box.dataset.text = text;
+  box.setAttribute('aria-label', text === '--.-' ? 'No station yet' : 'FM ' + text);
+  const chars = [...text];
+  const fresh = !box.children.length; // the first frequency after the page opens: no flip
+  if (box.children.length !== chars.length) {
+    // 91.9 to 102.3: new tiles, each starting on the old character at its place (or blank), so
+    // they still flip
+    const old = [...box.children].map(t => t.textContent);
+    box.innerHTML = '';
+    chars.forEach((_, i) => {
+      const t = document.createElement('span');
+      t.textContent = old[i] || ' ';
+      box.appendChild(t);
+    });
+  }
+  chars.forEach((ch, i) => {
+    const tile = box.children[i];
+    tile.className = 'flap' + (ch === '.' ? ' dot' : '');
+    if (tile.textContent === ch) return;
+    tile.classList.remove('flip');
+    if (!animate || ch === '.' || reduceMotion.matches || fresh) { tile.textContent = ch; return; }
+    // flip: the old character folds away, the new one lands half way through
+    setTimeout(() => {
+      if (box.dataset.text !== text) return; // moved on meanwhile
+      tile.classList.remove('flip');
+      void tile.offsetWidth;
+      tile.classList.add('flip');
+      setTimeout(() => { if (box.dataset.text === text) tile.textContent = ch; }, 120);
+    }, i * 70);
+  });
+}
 
 function connect() {
   audio.src = '/stream?t=' + Date.now();
@@ -134,6 +171,8 @@ const tenths = f => f ? Math.round(parseFloat(f) * 10) : null;
 const mhz = t => (t / 10).toFixed(1);
 const savedName = f => { const st = status && status.stations.find(x => x.f === f); return st && st.name; };
 const isSaved = f => !!(status && status.stations.some(x => x.f === f));
+// the words under the flaps: the station's name, "FM 107.5" for a saved one without a name
+const stationText = (f, name) => name || (isSaved(f) ? 'FM ' + f : 'Between stations');
 // a dragged dial that stops this close (in tenths) to a saved station lands on it
 const SNAP_TENTHS = 3;
 function nearestSaved(t) {
@@ -151,9 +190,9 @@ let dialTarget = null;
 // what the screen shows while the dial is on [t] (before the radio has tuned there)
 function showDialAt(t) {
   const f = mhz(t);
-  $('bigFreq').textContent = f;
+  setFlaps(f, false);
   const onAir = status && f === status.frequency;
-  $('station').textContent = (onAir ? status.station : savedName(f)) || 'FM';
+  $('station').textContent = stationText(f, onAir ? status.station : savedName(f));
   $('song').textContent = onAir ? (status.song || '') : '';
   $('offstation').hidden = true;
 }
@@ -180,7 +219,21 @@ $('fix').onclick = async () => {
   if (!want) setPlaying(true); else connect();
 };
 
-// the radio phone's battery, so someone notices before it runs flat
+// how the radio phone reaches the internet, and its battery, so someone notices before it runs flat
+const WIFI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 20.5 1 8.6a15.6 15.6 0 0 1 22 0z"/></svg>';
+const MOBILE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 20h3v-5H3zm5 0h3v-9H8zm5 0h3V7h-3zm5 0h3V3h-3z"/></svg>';
+function renderPhone(s) {
+  $('phone').hidden = !s.battery && !s.network;
+  const net = $('net');
+  net.hidden = !s.network;
+  if (s.network) {
+    const mobile = s.network === 'mobile';
+    net.innerHTML = (mobile ? MOBILE : WIFI) + (mobile ? 'Mobile data' : 'Wi-Fi');
+    net.title = 'The radio phone is on ' + (mobile ? 'mobile data' : 'Wi-Fi');
+    net.setAttribute('aria-label', net.title);
+  }
+  renderBattery(s.battery);
+}
 function renderBattery(b) {
   const el = $('battery');
   el.hidden = !b;
@@ -192,7 +245,7 @@ function renderBattery(b) {
     '<rect x="1" y="1" width="21" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
     '<rect x="23" y="4.5" width="2" height="5" rx="1" fill="currentColor"/>' +
     '<rect x="2.5" y="2.5" width="' + w + '" height="9" rx="1.2" fill="currentColor"/>' +
-    (b.charging ? '<path d="M12.5 2 8 7.6h3.2L10 12l4.6-5.6h-3.2z" fill="var(--card)" stroke="var(--card)" stroke-width=".6"/>' : '') +
+    (b.charging ? '<path d="M12.5 2 8 7.6h3.2L10 12l4.6-5.6h-3.2z" fill="var(--board)" stroke="var(--board)" stroke-width=".6"/>' : '') +
     '</svg>' + b.percent + '%';
   el.title = 'Radio phone battery: ' + b.percent + '%' + (b.charging ? ', charging' : low ? ', please charge it' : '');
   el.setAttribute('aria-label', el.title);
@@ -201,12 +254,12 @@ function renderBattery(b) {
 function render() {
   const s = status;
   if (!s) return;
-  renderBattery(s.battery);
+  renderPhone(s);
   if (!dial.active) {
     const pending = dialTarget && dialTarget !== s.frequency;
     const f = pending ? dialTarget : s.frequency;
-    $('station').textContent = (pending ? savedName(f) : s.station) || 'FM';
-    $('bigFreq').textContent = f || '--.-';
+    $('station').textContent = f ? stationText(f, pending ? savedName(f) : s.station) : '\u00a0';
+    setFlaps(f, true);
     $('song').textContent = pending ? '' : (s.song || '');
     dial.show(tenths(f));
   }
@@ -231,23 +284,42 @@ function render() {
       b.className = 'st' + (on ? ' on' : '') + (pending ? ' pending' : '');
       if (on) b.setAttribute('aria-current', 'true');
       b.disabled = !!changing;
-      b.innerHTML = '<b></b><span></span>';
-      b.querySelector('b').textContent = st.name || ('FM ' + st.f);
-      const sub = b.querySelector('span');
-      if (pending) sub.innerHTML = '<span class="spin"></span>Tuning…';
-      else sub.textContent = st.f + ' FM';
+      b.innerHTML = '<span class="lamp"></span><b></b><span class="f"></span>';
+      const name = b.querySelector('b');
+      name.textContent = st.name || ('FM ' + st.f);
+      b.querySelector('.f').textContent = st.f;
+      const sub = document.createElement('small');
+      if (pending) { sub.innerHTML = '<span class="spin"></span>Tuning…'; name.appendChild(sub); }
+      else if (on) { sub.className = 'playing'; sub.textContent = 'Playing'; name.appendChild(sub); }
       b.onclick = () => { if (st.f !== s.frequency) change('/tune?f=' + encodeURIComponent(st.f), st.name || ('FM ' + st.f), st.f); };
       list.appendChild(b);
     });
   }
   ['prev', 'next'].forEach(id => $(id).disabled = !!changing || !s.stations.length);
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: s.station || ('FM ' + (s.frequency || '')), artist: s.song || 'Radio', artwork: [{ src: '/icon.svg', sizes: '96x96', type: 'image/svg+xml' }] });
-  }
+  setMeta(true);
+}
+// The lock screen's title, song and picture. Sent when they change, and again whenever sound
+// starts: Safari can ignore what was sent before playback began or before a player reloaded.
+let lastMeta = null;
+function setMeta(onlyIfChanged) {
+  const s = status;
+  if (!s || !('mediaSession' in navigator)) return;
+  const meta = [s.station, s.frequency, s.song].join('|');
+  if (onlyIfChanged && meta === lastMeta) return;
+  lastMeta = meta;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: s.frequency ? stationText(s.frequency, s.station) : 'Radio', artist: s.song || 'Radio', artwork: artFor(s) });
+}
+// the lock-screen picture: the frequency on flaps with the station name, drawn by the radio phone
+function artFor(s) {
+  const q = s.frequency ? 'f=' + encodeURIComponent(s.frequency) + '&n=' + encodeURIComponent(s.station || '') : '';
+  return [256, 512].map(n => ({ src: '/art.png?' + q + '&size=' + n, sizes: n + 'x' + n, type: 'image/png' }));
 }
 async function refresh() {
   try {
-    status = await (await fetch('/status', { cache: 'no-store' })).json();
+    const r = await fetch('/status', { cache: 'no-store' });
+    // the family link was replaced: load the page again, which then says the radio is private
+    if (r.status === 401) { location.reload(); return; }
+    status = await r.json();
     render();
     if (!changing && !status.ok) hint('The radio phone needs attention.', true);
     else if (!changing && status.antenna === false) {
