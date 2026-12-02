@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
@@ -33,7 +34,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,8 +103,16 @@ fun AppFrame(
       contentAlignment = Alignment.TopCenter,
     ) {
       pages.SaveableStateProvider(page.name) {
-        Column(Modifier.widthIn(max = MAX_PAGE_WIDTH).fillMaxSize().verticalScroll(rememberScrollState())) {
-          content(page)
+        val scroll = rememberScrollState()
+        val viewport = remember(scroll) { PageViewport(scroll) }
+        Column(
+          Modifier
+            .widthIn(max = MAX_PAGE_WIDTH)
+            .fillMaxSize()
+            .onGloballyPositioned { viewport.bounds = it.boundsInWindow() }
+            .verticalScroll(scroll),
+        ) {
+          CompositionLocalProvider(LocalPageViewport provides viewport) { content(page) }
           Spacer(Modifier.height(24.dp))
         }
       }
@@ -109,6 +123,14 @@ fun AppFrame(
     }
   }
 }
+
+/** The page's scroll and where it shows on screen, so a dragged row can scroll the page. */
+class PageViewport(val scroll: ScrollState) {
+  /** The visible part of the page, in window coordinates. */
+  var bounds = Rect.Zero
+}
+
+val LocalPageViewport = staticCompositionLocalOf<PageViewport?> { null }
 
 /** Pages stop growing past this width (landscape, tablets); they're lists of rows, not dashboards. */
 private val MAX_PAGE_WIDTH = 640.dp
@@ -205,8 +227,8 @@ fun ListeningPage(listens: List<Listen>, now: Long, modifier: Modifier = Modifie
 }
 
 @Composable
-fun StationsPage(stations: List<Station>, scan: ScanState, canScan: Boolean, actions: StationActions, modifier: Modifier = Modifier) {
-  StationsCard(stations, scan, canScan, actions, modifier)
+fun StationsPage(stations: List<Station>, scan: ScanState, scanBlocked: String?, actions: StationActions, modifier: Modifier = Modifier) {
+  StationsCard(stations, scan, scanBlocked, actions, modifier)
 }
 
 @Composable

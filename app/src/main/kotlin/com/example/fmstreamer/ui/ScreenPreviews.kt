@@ -81,7 +81,7 @@ private fun PreviewScreen(
             onStart = {}, onStop = {},
           )
           Page.LISTENING -> ListeningPage(previewListens, previewNow)
-          Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, canScan = true, actions = noStationActions)
+          Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, scanBlocked = null, actions = noStationActions)
           Page.SETUP -> SetupPage(
             listOf("192.168.1.20"), 8000, onPortChange = {},
             tailnet = com.example.fmstreamer.web.TailnetStatus(state = "Running", dnsName = "fm-radio.example.ts.net", ip = "100.64.0.7", account = "owner@example.com"),

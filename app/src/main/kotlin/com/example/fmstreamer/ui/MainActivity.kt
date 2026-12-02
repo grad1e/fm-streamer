@@ -74,7 +74,15 @@ class MainActivity : ComponentActivity() {
       when (shown) {
         Page.HOME -> HomePage(stream, checks, listens, now, battery, dataUse, viewModel::startStreaming, viewModel::stopStreaming)
         Page.LISTENING -> ListeningPage(listens, now)
-        Page.STATIONS -> StationsPage(stations, scan, canScan = stream.running && stream.engineConnected, actions = stationActions)
+        Page.STATIONS -> StationsPage(
+          stations, scan,
+          scanBlocked = when {
+            !stream.running -> "Turn the radio on to scan"
+            !stream.engineConnected -> "The radio needs attention (see Home)"
+            else -> null
+          },
+          actions = stationActions,
+        )
         Page.SETUP -> SetupPage(
           addresses, port, viewModel::setPort,
           tailnet, tailnetAction, onSignIn = { viewModel.signIn(::openUrl) }, onSignOut = viewModel::signOut,

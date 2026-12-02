@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,7 +50,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -67,7 +74,6 @@ import com.example.fmstreamer.ui.components.AppIcons
 import com.example.fmstreamer.ui.components.Hint
 import com.example.fmstreamer.ui.components.Section
 import com.example.fmstreamer.ui.theme.Numerals
-import kotlin.math.roundToInt
 
 /** Edits to the station list, sent to the caller. */
 interface StationActions {
@@ -87,7 +93,7 @@ interface StationActions {
 fun StationsCard(
   stations: List<Station>,
   scan: ScanState,
-  canScan: Boolean,
+  scanBlocked: String?,
   actions: StationActions,
   modifier: Modifier = Modifier,
 ) {
@@ -102,7 +108,7 @@ fun StationsCard(
       }
     }
     Section("Add a station") {
-      ScanBlock(scan, canScan, stations, onScan = actions::scan, onAdd = actions::add)
+      ScanBlock(scan, scanBlocked, stations, onScan = actions::scan, onAdd = actions::add)
       AddFrequencyRow(stations, onAdd = actions::add)
     }
   }
@@ -124,58 +130,113 @@ private fun Frequency(f: String, modifier: Modifier = Modifier) {
 }
 
 /**
+ * One drag of a saved station: which one, how far it has moved, and the place it would drop
+ * into. Row heights and tops are measured per station, so rows of different heights (a
+ * "Broadcasts X" line, a name that wraps at a large font size) still drop where they look.
+ */
+private class Reorder {
+  var key by mutableStateOf<String?>(null)
+  var offset by mutableFloatStateOf(0f)
+  var target by mutableIntStateOf(-1)
+  /** The order just dropped, shown until the saved list catches up. */
+  var dropped by mutableStateOf<List<Station>?>(null)
+  val heights = mutableStateMapOf<String, Int>()
+  /** Each row's top in the window, before the drag moves it. */
+  val tops = HashMap<String, Float>()
+  var order: List<Station> = emptyList()
+  var onTick: () -> Unit = {}
+
+  val from get() = order.indexOfFirst { it.f == key }
+  val draggedHeight get() = key?.let { heights[it] } ?: 0
+
+  fun start(f: String) { key = f; offset = 0f; target = from }
+
+  /** Moves the dragged row by [dy], within the list, and ticks when its drop place changes. */
+  fun moveBy(dy: Float) {
+    val i = from.takeIf { it >= 0 } ?: return
+    val up = (0 until i).sumOf { heights[order[it].f] ?: 0 }.toFloat()
+    val down = (i + 1..order.lastIndex).sumOf { heights[order[it].f] ?: 0 }.toFloat()
+    offset = (offset + dy).coerceIn(-up, down)
+    val t = placeFor(i)
+    if (t != target) { target = t; onTick() }
+  }
+
+  /** The place the row lands: past each neighbour once it has covered half of that neighbour. */
+  private fun placeFor(i: Int): Int {
+    var t = i
+    var covered = 0f
+    val steps = if (offset > 0) (i + 1..order.lastIndex) else (i - 1 downTo 0)
+    for (j in steps) {
+      val h = heights[order[j].f] ?: break
+      if (kotlin.math.abs(offset) > covered + h / 2f) { t = j; covered += h } else break
+    }
+    return t
+  }
+
+  /** How far row [i] steps aside to make room. */
+  fun shift(i: Int): Int {
+    val a = from
+    if (a < 0 || i == a) return 0
+    return when (i) {
+      in (a + 1)..target -> -draggedHeight
+      in target until a -> draggedHeight
+      else -> 0
+    }
+  }
+
+  /** Ends the drag; returns the station and how many places it moved (0: none). */
+  fun finish(): Pair<String, Int>? {
+    val f = key ?: return null
+    val a = from
+    val b = target
+    cancel()
+    if (a < 0 || b < 0 || a == b) return null
+    dropped = order.toMutableList().apply { add(b, removeAt(a)) }
+    return f to (b - a)
+  }
+
+  fun cancel() { key = null; offset = 0f; target = -1 }
+}
+
+/**
  * The saved stations. A row's handle drags it to a new place: the other rows step aside while
- * it moves, and the new order is saved when it's let go. Screen readers get Move up / Move down
- * actions on the handle instead.
+ * it moves, the page scrolls when it's dragged near the top or bottom, and the new order is
+ * saved when it's let go. Handles are locked while a station is open for editing. Screen readers
+ * get Move up / Move down actions on the handle instead.
  */
 @Composable
 private fun StationList(stations: List<Station>, editing: String?, onEdit: (String?) -> Unit, actions: StationActions) {
-  // Shown order: the saved one, or the dropped one until the saved list catches up.
-  var order by remember(stations) { mutableStateOf(stations) }
-  var dragged by remember { mutableStateOf<String?>(null) }
-  var offset by remember { mutableFloatStateOf(0f) }
-  var pitch by remember { mutableIntStateOf(0) }
+  val drag = remember { Reorder() }
   val haptics = LocalHapticFeedback.current
-
-  val from = order.indexOfFirst { it.f == dragged }
-  val target = if (from < 0 || pitch == 0) from else (from + (offset / pitch).roundToInt()).coerceIn(0, order.lastIndex)
-  LaunchedEffect(target) { if (target >= 0) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
-
-  fun drop() {
-    val f = dragged ?: return
-    val a = order.indexOfFirst { it.f == f }
-    val b = if (a < 0 || pitch == 0) a else (a + (offset / pitch).roundToInt()).coerceIn(0, order.lastIndex)
-    if (a >= 0 && b != a) {
-      order = order.toMutableList().apply { add(b, removeAt(a)) }
-      actions.move(f, b - a)
-    }
-    dragged = null
-    offset = 0f
-  }
+  LaunchedEffect(stations) { drag.dropped = null }
+  val order = drag.dropped ?: stations
+  drag.order = order
+  drag.onTick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+  AutoScroll(drag)
 
   Column(Modifier.fillMaxWidth()) {
     order.forEachIndexed { i, s ->
       key(s.f) {
-        val isDragged = s.f == dragged
-        val shift = when {
-          from < 0 || isDragged -> 0
-          i in (from + 1)..target -> -pitch
-          i in target until from -> pitch
-          else -> 0
-        }
+        val isDragged = s.f == drag.key
         // Rows glide aside while dragging, and snap into their new places on the drop.
-        val shown by animateIntAsState(shift, if (dragged == null) snap() else spring(), label = "make room")
+        val shown by animateIntAsState(drag.shift(i), if (drag.key == null) snap() else spring(), label = "make room")
+        val measured = Modifier
+          .onSizeChanged { drag.heights[s.f] = it.height }
+          .onGloballyPositioned { drag.tops[s.f] = it.positionInWindow().y }
         if (editing == s.f) {
           EditRow(
             s,
             onSave = { actions.rename(s.f, it); onEdit(null) },
             onCancel = { onEdit(null) },
             onRemove = { actions.remove(s.f); onEdit(null) },
+            modifier = measured,
           )
         } else {
+          val canDrag = editing == null
           StationRow(
             s,
             onEdit = { onEdit(s.f) },
+            canDrag = canDrag,
             handle = Modifier
               .semantics {
                 contentDescription = "Move ${s.name ?: s.f}"
@@ -184,28 +245,27 @@ private fun StationList(stations: List<Station>, editing: String?, onEdit: (Stri
                   if (i < order.lastIndex) CustomAccessibilityAction("Move down") { actions.move(s.f, +1); true } else null,
                 )
               }
-              .pointerInput(s.f, order) {
-                detectVerticalDragGestures(
-                  onDragStart = {
-                    onEdit(null)
-                    dragged = s.f
-                    offset = 0f
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                  },
-                  onDragEnd = { drop() },
-                  onDragCancel = { dragged = null; offset = 0f },
-                  onVerticalDrag = { change, dy ->
-                    change.consume()
-                    val at = order.indexOfFirst { it.f == s.f }
-                    offset = (offset + dy).coerceIn(-at * pitch.toFloat(), (order.lastIndex - at) * pitch.toFloat())
-                  },
-                )
+              .pointerInput(s.f, canDrag) {
+                if (!canDrag) return@pointerInput
+                try {
+                  detectVerticalDragGestures(
+                    onDragStart = {
+                      drag.start(s.f)
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onDragEnd = { drag.finish()?.let { (f, delta) -> actions.move(f, delta) } },
+                    onDragCancel = { drag.cancel() },
+                    onVerticalDrag = { change, dy -> change.consume(); drag.moveBy(dy) },
+                  )
+                } finally {
+                  // The gesture stopped without an end or cancel (the row left, the list changed).
+                  if (drag.key == s.f) drag.cancel()
+                }
               },
-            modifier = Modifier
+            modifier = measured
               .zIndex(if (isDragged) 1f else 0f)
-              .graphicsLayer { translationY = if (isDragged) offset else shown.toFloat() }
-              .background(if (isDragged) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-              .onSizeChanged { pitch = it.height },
+              .graphicsLayer { translationY = if (isDragged) drag.offset else shown.toFloat() }
+              .background(if (isDragged) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent),
           )
         }
       }
@@ -213,8 +273,39 @@ private fun StationList(stations: List<Station>, editing: String?, onEdit: (Stri
   }
 }
 
+/** Scrolls the page while the dragged row is held near its top or bottom edge. */
 @Composable
-private fun StationRow(s: Station, onEdit: () -> Unit, handle: Modifier, modifier: Modifier = Modifier) {
+private fun AutoScroll(drag: Reorder) {
+  val page = LocalPageViewport.current ?: return
+  val density = LocalDensity.current
+  val key = drag.key
+  LaunchedEffect(key) {
+    if (key == null) return@LaunchedEffect
+    val edge = with(density) { 72.dp.toPx() }
+    val fastest = with(density) { 14.dp.toPx() } // per frame
+    while (true) {
+      withFrameNanos {}
+      val h = drag.heights[key] ?: continue
+      val top = (drag.tops[key] ?: continue) + drag.offset
+      val view = page.bounds
+      val speed = when {
+        top < view.top + edge -> -fastest * ((view.top + edge - top) / edge).coerceAtMost(1f)
+        top + h > view.bottom - edge -> fastest * ((top + h - view.bottom + edge) / edge).coerceAtMost(1f)
+        else -> 0f
+      }
+      if (speed == 0f) continue
+      val before = drag.offset
+      drag.moveBy(speed) // the row moves on with the finger…
+      val room = drag.offset - before
+      if (room == 0f) continue
+      val used = page.scroll.scrollBy(room) // …and the page scrolls under it by as much
+      if (used != room) drag.moveBy(used - room) // the page hit its end: the row stops with it
+    }
+  }
+}
+
+@Composable
+private fun StationRow(s: Station, onEdit: () -> Unit, canDrag: Boolean, handle: Modifier, modifier: Modifier = Modifier) {
   Row(modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(
       Modifier.weight(1f).heightIn(min = 64.dp).clickable(onClickLabel = "Rename or remove", onClick = onEdit),
@@ -233,7 +324,11 @@ private fun StationRow(s: Station, onEdit: () -> Unit, handle: Modifier, modifie
       }
     }
     Box(handle.size(48.dp), contentAlignment = Alignment.Center) {
-      Icon(AppIcons.DragHandle, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      // Locked while a station is open for editing: closing it mid-drag would shift the rows.
+      Icon(
+        AppIcons.DragHandle, contentDescription = null,
+        tint = if (canDrag) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant,
+      )
     }
   }
 }
@@ -245,13 +340,15 @@ private fun StationRow(s: Station, onEdit: () -> Unit, handle: Modifier, modifie
  * station has no custom name, so the box always shows which name is in use.
  */
 @Composable
-private fun EditRow(s: Station, onSave: (String) -> Unit, onCancel: () -> Unit, onRemove: () -> Unit) {
+private fun EditRow(s: Station, onSave: (String) -> Unit, onCancel: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
   var useBroadcast by rememberSaveable(s.f) { mutableStateOf(s.label == null && s.rds != null) }
   var text by rememberSaveable(s.f) { mutableStateOf(s.label ?: s.rds.orEmpty()) }
   val save = { onSave(if (useBroadcast) "" else text) }
   val focus = remember { FocusRequester() }
-  LaunchedEffect(useBroadcast) { if (!useBroadcast) focus.requestFocus() }
-  Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+  val focusManager = LocalFocusManager.current
+  // Unticked: type a name. Ticked: the field locks, so let go of it and put the keyboard away.
+  LaunchedEffect(useBroadcast) { if (useBroadcast) focusManager.clearFocus() else focus.requestFocus() }
+  Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Frequency(s.f)
       OutlinedTextField(
@@ -288,13 +385,13 @@ private fun EditRow(s: Station, onSave: (String) -> Unit, onCancel: () -> Unit, 
 }
 
 @Composable
-private fun ScanBlock(scan: ScanState, canScan: Boolean, saved: List<Station>, onScan: () -> Unit, onAdd: (String) -> Unit) {
+private fun ScanBlock(scan: ScanState, blocked: String?, saved: List<Station>, onScan: () -> Unit, onAdd: (String) -> Unit) {
   val scanning = scan == ScanState.Scanning
   Row(verticalAlignment = Alignment.CenterVertically) {
-    Button(onClick = onScan, enabled = canScan && !scanning) {
+    Button(onClick = onScan, enabled = blocked == null && !scanning) {
       Text(if (scanning) "Scanning…" else "Scan for stations")
     }
-    if (!canScan) Hint("Turn the radio on to scan", Modifier.padding(start = 12.dp))
+    if (blocked != null) Hint(blocked, Modifier.padding(start = 12.dp))
   }
   if (scan is ScanState.Done) ScanResults(scan, saved, onAdd)
 }
