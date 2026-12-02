@@ -45,6 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fmstreamer.radio.PhoneBattery
+import com.example.fmstreamer.service.DataUse
+import com.example.fmstreamer.service.StreamController
+import com.example.fmstreamer.ui.components.Hint
+import com.example.fmstreamer.ui.components.Section
 import com.example.fmstreamer.service.StreamState
 import com.example.fmstreamer.ui.components.AppIcons
 import com.example.fmstreamer.ui.components.Gutter
@@ -130,6 +134,15 @@ fun StatusLeaf(
     }
 
     Facts(state, listenedTodayMs, battery, Modifier.padding(top = 18.dp))
+
+    if (state.running && state.mobileData) {
+      Text(
+        "On mobile data: streaming at ${StreamController.MOBILE_BITRATE / 1000} kbps to keep the sound steady.",
+        style = MaterialTheme.typography.labelLarge,
+        color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(top = 12.dp),
+      )
+    }
 
     if (state.running) {
       OutlinedButton(
@@ -231,7 +244,7 @@ private fun Facts(state: StreamState, listenedTodayMs: Long, battery: PhoneBatte
 }
 
 @Composable
-private fun Fact(value: String, label: String, modifier: Modifier = Modifier, alert: Boolean = false, charging: Boolean = false) {
+internal fun Fact(value: String, label: String, modifier: Modifier = Modifier, alert: Boolean = false, charging: Boolean = false) {
   val colors = MaterialTheme.colorScheme
   Column(modifier.semantics(mergeDescendants = true) {}) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -263,3 +276,37 @@ fun durationShort(ms: Long): String {
   }
 }
 
+
+/**
+ * The phone's network use, in the leaf's three-fact style: what it sends now, and today's
+ * totals per network (the phone is only the radio, so this is the stream plus Tailscale). On mobile data a hint gives the cost of one listener per hour.
+ */
+@Composable
+fun DataUseSection(use: DataUse, modifier: Modifier = Modifier) {
+  val sending = use.sendingKbps
+  Section(
+    "Data use",
+    modifier,
+    badge = when {
+      sending == null -> "not streaming"
+      use.onMobile -> "on mobile data"
+      else -> "on Wi-Fi"
+    },
+  ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Fact(sending?.let { "$it kbps" } ?: "–", "sending now", Modifier.weight(1f))
+      Fact(bytesShort(use.mobileTodayBytes), "mobile data today", Modifier.weight(1f))
+      Fact(bytesShort(use.wifiTodayBytes), "Wi-Fi today", Modifier.weight(1f))
+    }
+    if (sending != null && use.onMobile) {
+      Hint("Each listener uses about ${(StreamController.MOBILE_BITRATE / 8L * 3600 + 500_000) / 1_000_000} MB an hour on mobile data.")
+    }
+  }
+}
+
+/** "820 KB", "41.9 MB", "1.2 GB" (powers of 1000, as Android's data usage screen counts). */
+fun bytesShort(bytes: Long): String = when {
+  bytes < 1_000_000 -> "${bytes / 1_000} KB"
+  bytes < 1_000_000_000 -> "%.1f MB".format(bytes / 1e6)
+  else -> "%.1f GB".format(bytes / 1e9)
+}

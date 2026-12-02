@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.fmstreamer.ui.MainActivity
 import com.example.fmstreamer.ui.listenersText
-import com.example.fmstreamer.web.localAddresses
+import com.example.fmstreamer.web.wifiAddresses
 
 /** The service's ongoing notification: what's wrong, or who's listening and where. */
 class StreamNotification(private val context: Context) {
@@ -22,7 +22,7 @@ class StreamNotification(private val context: Context) {
     val (title, text) = when {
       !state.engineConnected -> "Shizuku isn't running" to "Open Shizuku and start it to turn the radio on."
       !state.antenna -> "Earphones unplugged: plug them back in" to "The FM radio needs wired earphones as its antenna."
-      else -> "FM Streamer · ${listenersText(state.listeners)}" to localAddresses().joinToString("  ") { "http://$it:$port" }
+      else -> "FM Streamer · ${listenersText(state.listeners)}" to wifiAddresses(context).joinToString("  ") { "http://${it.hostAddress}:$port" }
     }
     val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     val stop = PendingIntent.getService(

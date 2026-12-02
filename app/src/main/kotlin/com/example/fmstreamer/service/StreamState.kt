@@ -17,6 +17,8 @@ data class StreamState(
   /** Audio is reaching the encoder. */
   val live: Boolean = false,
   val listeners: Int = 0,
+  /** The phone is on mobile data: the stream runs at [StreamController.MOBILE_BITRATE]. */
+  val mobileData: Boolean = false,
   val stations: List<Station> = emptyList(),
 ) {
   /** Name of the current station: the user's name for it, else what it broadcasts. */

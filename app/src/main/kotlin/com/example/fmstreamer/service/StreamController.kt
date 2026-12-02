@@ -3,6 +3,7 @@ package com.example.fmstreamer.service
 import com.example.fmstreamer.AppContainer
 import com.example.fmstreamer.audio.AacEncoder
 import com.example.fmstreamer.web.HttpServer
+import com.example.fmstreamer.web.LOOPBACK
 import com.example.fmstreamer.web.WebApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +18,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.InetAddress
 
 /**
  * Everything that runs while streaming is on: the web server, the encoder, the watchdog and the
@@ -39,6 +42,8 @@ class StreamController(private val app: AppContainer) {
         launch { followEngine() }
         launch { pollRadio() }
         launch { logListens() }
+        launch { app.tailscale.run(app.settings.port) }
+        launch { app.dataMeter.run() }
         launch { Watchdog(app.engine, radio, app.audio, app.live, app.settings, log).run() }
         awaitCancellation()
       }
@@ -52,16 +57,26 @@ class StreamController(private val app: AppContainer) {
     }
   }
 
-  /** Serves the page and stream, moving to a new port whenever it's changed. */
-  private suspend fun serve() {
+  /**
+   * Serves the page and stream on 127.0.0.1 (for the in-app Tailscale node) and on the phone's
+   * Wi-Fi address, never on mobile data. Each moves to a new port whenever it's changed. The two
+   * are separate so Wi-Fi coming and going doesn't cut off listeners who come through Tailscale.
+   */
+  private suspend fun serve() = coroutineScope {
     val api = WebApi(app.webAssets, app.audio, radio, app.battery, app.listens, app.state, ::onListener)
-    app.settings.port.collectLatest { port ->
+    launch { serveOn(api, flowOf(listOf(LOOPBACK)), "this phone") }
+    launch { serveOn(api, app.network.wifiAddresses(), "Wi-Fi") }
+  }
+
+  private suspend fun serveOn(api: WebApi, addresses: Flow<List<InetAddress>>, where: String) {
+    combine(app.settings.port, addresses) { port, a -> port to a }.collectLatest { (port, a) ->
+      if (a.isEmpty()) return@collectLatest // Wi-Fi off: nothing to listen on
       try {
-        HttpServer(port, api::route).serve()
+        HttpServer(port, a, api::route).serve()
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        log.add("web server failed on port $port: ${e.message}")
+        log.add("web server failed on $where, port $port: ${e.message}")
       }
     }
   }
@@ -73,12 +88,21 @@ class StreamController(private val app: AppContainer) {
 
   /**
    * Encodes the engine's audio for as long as each engine connection lasts; if the encoder fails,
-   * starts a new one on a fresh audio pipe.
+   * starts a new one on a fresh audio pipe. On mobile data it encodes HE-AAC at [MOBILE_BITRATE];
+   * switching between that and Wi-Fi's AAC-LC ends every player's stream so the page reconnects
+   * on the new format.
    */
   private suspend fun encodeWhileConnected() {
-    val encoder = AacEncoder(BITRATE)
-    app.engine.engine.collectLatest { e ->
+    var lastMobile: Boolean? = null
+    combine(app.engine.engine, app.network.mobileData()) { e, mobile -> e to mobile }.collectLatest { (e, mobile) ->
+      if (mobile != lastMobile) {
+        if (lastMobile != null || mobile) log.add(if (mobile) "on mobile data: streaming HE-AAC at ${MOBILE_BITRATE / 1000} kbps" else "on Wi-Fi: streaming at ${BITRATE / 1000} kbps")
+        if (lastMobile != null) app.live.newFormat()
+        lastMobile = mobile
+      }
       if (e == null) return@collectLatest
+      // a new encoder on a fresh pipe; the change is a short gap, and the page plays on
+      val encoder = if (mobile) AacEncoder(MOBILE_BITRATE, highEfficiency = true) else AacEncoder(BITRATE)
       while (true) {
         val pcm = withContext(Dispatchers.IO) { runCatching { e.audio() }.getOrNull() } ?: return@collectLatest
         try {
@@ -147,15 +171,16 @@ class StreamController(private val app: AppContainer) {
         delay(POLL_MS)
       }
     }.distinctUntilChanged()
-    val device = combine(app.engine.engine, app.antenna.changes(), live) { e, antenna, flowing ->
-      Triple(e != null, antenna, flowing)
+    val device = combine(app.engine.engine, app.antenna.changes(), live, app.network.mobileData()) { e, antenna, flowing, mobile ->
+      Device(e != null, antenna, flowing, mobile)
     }
     combine(device, radio.status, app.settings.radioWanted, app.audio.listeners, app.stations.all) { d, status, wanted, listeners, stations ->
       StreamState(
         running = true,
-        engineConnected = d.first,
-        antenna = d.second,
-        live = d.third,
+        engineConnected = d.engine,
+        antenna = d.antenna,
+        live = d.live,
+        mobileData = d.mobileData,
         radio = status,
         radioWanted = wanted,
         listeners = listeners,
@@ -164,9 +189,17 @@ class StreamController(private val app: AppContainer) {
     }.collect { app.state.value = it }
   }
 
+  private data class Device(val engine: Boolean, val antenna: Boolean, val live: Boolean, val mobileData: Boolean)
+
   companion object {
     /** AAC bitrate of the live stream (~58 MB per hour per listener). */
     const val BITRATE = 128_000
+    /**
+     * Bitrate on mobile data, as HE-AAC (~29 MB per hour per listener). Over 4G through Tailscale
+     * the phone delivered only about 112 kbps, too little for [BITRATE]. HE-AAC keeps the high
+     * frequencies that AAC-LC at this bitrate would cut.
+     */
+    const val MOBILE_BITRATE = 64_000
     private const val POLL_MS = 2_000L
     private const val ENCODER_RETRY_MS = 1_000L
     private const val LISTENS_SWEEP_MS = 10_000L

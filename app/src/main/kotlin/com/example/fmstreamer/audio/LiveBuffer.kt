@@ -6,7 +6,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The last few seconds of encoded audio as numbered AAC frames (ADTS), shared by every listener.
- * Each frame is 1024 samples (about 23 ms). One writer ([AacEncoder]), any number of readers.
+ * Each frame is 1024 samples (about 23 ms; 2048 samples, about 46 ms, for HE-AAC). One writer ([AacEncoder]), any number of readers.
  */
 class LiveBuffer(private val capacity: Int = 10 * FRAMES_PER_SECOND) {
   private val frames = ArrayDeque<ByteArray>()
@@ -28,6 +28,20 @@ class LiveBuffer(private val capacity: Int = 10 * FRAMES_PER_SECOND) {
     }
     lastFrameAt = System.currentTimeMillis()
     nextFrame.value = next + 1
+  }
+
+  /** Counts format changes ([newFormat]); a reader stops when it changes. */
+  @Volatile var format = 0
+    private set
+
+  /**
+   * Drops buffered audio and tells every reader to stop, because the next frames are in another
+   * format (AAC-LC ↔ HE-AAC). Players reconnect and start cleanly on the new format.
+   */
+  fun newFormat() = synchronized(this) {
+    first += frames.size
+    frames.clear()
+    format++
   }
 
   /** Drops buffered audio (after the radio stops, so nobody later hears stale audio). */

@@ -21,11 +21,12 @@ are Unisoc-specific (see [Device-specific parts](#device-specific-parts)).
 6. [What happens when…](#what-happens-when)
 7. [The web page and its HTTP API](#the-web-page-and-its-http-api)
 8. [The watchdog](#the-watchdog)
-9. [Saved data](#saved-data)
-10. [Threading and coroutine rules](#threading-and-coroutine-rules)
-11. [Device-specific parts](#device-specific-parts)
-12. [Build, install, debug](#build-install-debug)
-13. [Gotchas](#gotchas-learned-the-hard-way)
+9. [Reaching the page from anywhere (Tailscale)](#reaching-the-page-from-anywhere-tailscale)
+10. [Saved data](#saved-data)
+11. [Threading and coroutine rules](#threading-and-coroutine-rules)
+12. [Device-specific parts](#device-specific-parts)
+13. [Build, install, debug](#build-install-debug)
+14. [Gotchas](#gotchas-learned-the-hard-way)
 
 ---
 
@@ -38,7 +39,7 @@ flowchart LR
     R --> P[(PCM pipe)]
   end
   subgraph app["App process (me.daryl.fmstreamer)"]
-    P --> E[AacEncoder<br/>MediaCodec AAC-LC 128 kbps]
+    P --> E[AacEncoder<br/>MediaCodec AAC-LC 128 kbps<br/>HE-AAC 64 kbps on mobile data]
     E --> B[LiveBuffer<br/>last 10 s of frames]
     B --> A[AudioStream]
     A --> H[HttpServer :8000]
@@ -120,7 +121,8 @@ SDK, so `:radio-stubs` has small Java stand-ins with the same signatures. The ap
 ```
 tuner ─► AudioRecord (44.1 kHz, stereo, 16-bit PCM)      [engine, thread "fm-capture"]
       ─► pipe (ParcelFileDescriptor)                       [crosses processes]
-      ─► AacEncoder (MediaCodec, AAC-LC, 128 kbps)         [app, IO dispatcher]
+      ─► AacEncoder (MediaCodec, AAC-LC 128 kbps;          [app, IO dispatcher]
+                     HE-AAC 64 kbps on mobile data)
       ─► + 7-byte ADTS header on each frame
       ─► LiveBuffer (ring of ~10 s, frames numbered 0,1,2…)
       ─► AudioStream.send() per listener ─► HTTP /stream (audio/aac)
@@ -130,14 +132,27 @@ Key ideas:
 
 - **One encoder, many listeners.** Audio is encoded once into `LiveBuffer`, and every listener
   reads the same frames. Each AAC frame is 1024 samples (about 23 ms), so about 44 frames a
-  second.
+  second. HE-AAC frames are 2048 samples (about 46 ms), so on mobile data the buffer holds
+  about 20 s and a new listener's head start is about 4 s.
 - **Frames are numbered.** `LiveBuffer.next` is the number the next frame gets. A reader asks
   for frame `n` with `get(n, waitMs)`. If `n` is no longer kept, it gets the oldest one. If `n`
   isn't encoded yet, it waits for it (on a `StateFlow`, not a busy loop).
 - **A new listener first gets the last ~2 s** (`BURST_FRAMES`) so playback starts at once.
 - **ADTS framing** makes each frame self-describing, so a browser can start at any frame. That
   is why there's no container format (no MP4/HLS).
-- **About 58 MB per hour per listener** at 128 kbps.
+- **About 58 MB per hour per listener** at 128 kbps. **On mobile data the encoder runs HE-AAC
+  at 64 kbps** (about 29 MB per hour): over 4G through Tailscale the phone delivered only about
+  112 kbps, too little for 128. HE-AAC (AAC-LC at half the sample rate plus SBR, which rebuilds
+  the high frequencies) keeps the station's full range up to about 15.5 kHz, where AAC-LC at
+  64 kbps cut at about 13 kHz. If the phone's encoder refuses HE-AAC, `AacEncoder` falls back to
+  AAC-LC.
+- **HE-AAC in ADTS** uses "implicit signalling": the header says AAC-LC at 22.05 kHz, and the
+  decoder finds the SBR data in the frames and plays at 44.1 kHz.
+- **Switching network ends every stream.** `StreamController` starts a new encoder when the
+  phone moves between Wi-Fi and mobile data (`PhoneNetwork.mobileData()`), and calls
+  `LiveBuffer.newFormat()`: the buffer is emptied and each `AudioStream.send` returns, because
+  AAC-LC and HE-AAC frames shouldn't be mixed in one connection. The page's player sees the
+  stream end and reconnects a second later on the new format.
 - **The engine also measures loudness** (`rms`, every 5 s). The watchdog uses it to detect
   silence, because the recorder keeps delivering (silent) buffers even when the tuner has lost
   its audio path.
@@ -182,21 +197,23 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 | `RadioController.kt` | The app-side API for the radio: `start`, `stop`, `restart`, `turnOn/turnOff(reason)`, `tune`, `step(±1)`, `scan`, `refresh`. Every call is a `suspend` function behind one `Mutex`, so radio commands never overlap. Publishes `status: StateFlow<RadioStatus>`. |
 | `Antenna.kt` | Are wired earphones plugged in? `changes()` is a `callbackFlow` over `AudioDeviceCallback`. |
 | `PhoneBattery.kt` | Battery percent and charging state, read from the sticky `ACTION_BATTERY_CHANGED` broadcast (no permission needed). |
+| `PhoneNetwork.kt` | `mobileData()`: is the phone's internet going over mobile data (Wi-Fi off)? A `callbackFlow` over the default-network callback. Picks the stream bitrate and shows on Home. |
 
 ### `audio/`
 
 | File | Role |
 |---|---|
-| `AacEncoder.kt` | PCM pipe to AAC frames to `LiveBuffer`. Builds the ADTS header. |
-| `LiveBuffer.kt` | The numbered ring buffer described above. One writer, many readers. |
+| `AacEncoder.kt` | PCM pipe to AAC frames (AAC-LC, or HE-AAC with a fallback to AAC-LC) to `LiveBuffer`. Builds the ADTS header. |
+| `LiveBuffer.kt` | The numbered ring buffer described above. One writer, many readers. `newFormat()` empties it and tells readers to stop. |
 
 ### `service/`: what runs in the background
 
 | File | Role |
 |---|---|
 | `StreamService.kt` | The foreground service (`specialUse`). Thin: shows the notification, holds wake locks while the radio is on, and runs `StreamController` for as long as the service lives. `start(ctx)` and `stop(ctx)` live here. |
-| `StreamController.kt` | **The heart.** `run()` starts everything in a `supervisorScope`: `publishState`, `serve` (HTTP), `encodeWhileConnected`, `followEngine`, `pollRadio`, `logListens`, `Watchdog`. Cancelling `run()` stops it all, turns the radio off and ends every open listen in the history. |
+| `StreamController.kt` | **The heart.** `run()` starts everything in a `supervisorScope`: `publishState`, `serve` (HTTP, on 127.0.0.1 and Wi-Fi only), `encodeWhileConnected`, `followEngine`, `pollRadio`, `logListens`, the Tailscale node, `DataMeter`, `Watchdog`. Cancelling `run()` stops it all, turns the radio off and ends every open listen in the history. |
 | `StreamState.kt` | One immutable snapshot of everything: running, engine connected, antenna, radio status, radioWanted, audio flowing (`live`), listener count, stations. **The app screen and the web page's `/status` both read this.** |
+| `DataMeter.kt` | While streaming runs, reads Android's whole-device traffic counters (`TrafficStats.getTotal*` minus the loopback interface `lo`, and `getMobile*`) every 2 s: a smoothed upload speed, and today's totals (sent plus received) for mobile data and Wi-Fi. Both the per-app counters and the device totals count the loopback hop between the web server and the in-app Tailscale node, so a tailnet listener counted twice (one 128 kbps listener showed about 345 kbps); hence the device totals minus `lo`. The phone is only the radio, so the device numbers are the stream plus Tailscale. Saved in `data_use` prefs. |
 | `Watchdog.kt` | Health checks every 20 s (see [below](#the-watchdog)). |
 | `WakeLocks.kt` | `PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_HIGH_PERF` (tag `fmstreamer:radio`), held only while the radio is on, so it works with the screen off. |
 | `StreamNotification.kt` | The ongoing notification, with a Stop action. |
@@ -206,12 +223,13 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `HttpServer.kt` | A minimal HTTP/1.0 server: `ServerSocket`, one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. No dependencies. |
+| `HttpServer.kt` | A minimal HTTP/1.0 server: one `ServerSocket` per address it is given (never all networks), one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. No dependencies. |
 | `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. |
-| `AudioStream.kt` | Writes `LiveBuffer` frames to one listener; counts listeners (`listeners` StateFlow). |
+| `AudioStream.kt` | Writes `LiveBuffer` frames to one listener until the format changes; counts listeners (`listeners` StateFlow). |
 | `DeviceName.kt` | `deviceName(userAgent)`: a short device name such as "Android · Chrome" or "iPhone · Safari" for the listening history. |
 | `WebAssets.kt` | Serves files from `assets/web/` with a MIME type; caches them; rejects `..`. |
-| `LocalAddresses.kt` | The phone's LAN IPs, shown on the app's Setup page (`MainViewModel.addresses` reads them on IO every 30 s). |
+| `LocalAddresses.kt` | `wifiAddresses()`: the phone's IPv4 addresses on Wi-Fi (not mobile data, not a VPN), where the server listens and what the Setup page and notification show; `LOOPBACK` (127.0.0.1). `PhoneNetwork.wifiAddresses()` is the same as a flow that follows Wi-Fi changes. |
+| `TailscaleNode.kt` | Runs the app's own Tailscale node (the Go library from `tsbridge/`) while streaming runs; sends it the phone's network interfaces on every network change; publishes `status: StateFlow<TailnetStatus>` for the Setup page; `signIn()` and `signOut()`. See [Reaching the page from anywhere](#reaching-the-page-from-anywhere-tailscale). |
 
 ### `data/`: saved state
 
@@ -238,8 +256,8 @@ pages and rotating.
 | `MainActivity.kt` | Collects the state and shows the current page in `AppFrame`. Re-checks device setup on resume. |
 | `Pages.kt` | `Page` (Home, Listening, Stations, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the four pages. Pages switch instantly (no cross-fade, which kept two pages drawing on every frame). Home holds problems, the status leaf and the checks line. |
 | `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery, addresses and a clock every 30 s while visible, the battery and addresses read on IO) and the actions (start/stop, port, station edits, scan). Its `stream` drops the capture's sound level (`rms`), which the screen never shows: it changes every few seconds and would recompose the whole screen. |
-| `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. |
-| `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (URL, change port), `LogSection` (newest first). |
+| `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. `DataUseSection` (Home, under the checks): sending now in kbps, mobile data today, Wi-Fi today, in the same three-fact style. |
+| `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (Wi-Fi URLs and the port field, always visible, with Save), `TailscaleSection` (account, tailnet address, Sign in / Sign out with a confirm), `LogSection` (newest first). |
 | `ListeningCard.kt` | `ListeningSection`: from the Sunday of the oldest kept day's week to this Saturday (5 or 6 weeks, so all 30 days show), each day shaded by minutes listened; tap a day to list its listens. On a narrow phone the grid widens into the side margins so each day is a 48dp touch target; each day is one TalkBack stop. |
 | `StationsCard.kt` | Collapsible station list: rename, reorder, remove, add a frequency, scan. |
 | `ScreenPreviews.kt` | Compose previews with synthetic data: Home on air (light and dark, and at font scale 1.5), a problem state, stopped at font scale 1.3, and the Listening (also on a 360dp phone), Stations and Setup pages. Focus is kept out of the previews, since the renderer starts in keyboard mode and would draw a focus fill the phone never shows. The README's app images in `docs/images/app-*.png` come from these: `android preview render app --fqn=com.example.fmstreamer.ui.ScreenPreviewsKt.<Name>`, scaled to 672 px wide. |
@@ -260,6 +278,8 @@ pages and rotating.
 ### Other folders
 
 - `radio-stubs/`: compile-time stand-ins for the hidden radio API (see above).
+- `tsbridge/`: the Go side of the Tailscale node, built into `app/libs/tsbridge.aar` by
+  `tsbridge/build.sh` (gomobile, arm64 only). The `.aar` is not committed.
 - `experiments/direct-fm/`: the original standalone Java tests (`FmCap`, `FmFull`) that were run
   with `app_process` over adb to discover the Unisoc FM sequence. Not part of the app; kept as
   reference.
@@ -317,8 +337,8 @@ running. With a Shizuku version that starts itself on boot, no one has to touch 
 - What a browser can't tell us: Chrome on Android always sends "Android 10; K", so the real
   Android version and phone model are unknown (shown as "Android · Chrome"). MAC addresses and
   Wi-Fi device names aren't readable by apps on Android 10+; the router's client list has them.
-  Two devices with the same browser behind one IP (for example through Tailscale Funnel) count
-  as one.
+  Two devices with the same browser behind one IP (for example behind the same home router)
+  count as one.
 
 ### Changing station (station button, ⏮ ⏭, or the dial)
 
@@ -368,7 +388,7 @@ because of `closeOnCancel`.
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/`, `/app.js`, … | Files from `assets/web/` |
-| GET | `/stream[?mark=N]` | Endless `audio/aac` (ADTS). Turns the radio on if it was off. |
+| GET | `/stream[?mark=N]` | Endless `audio/aac` (ADTS; AAC-LC on Wi-Fi, HE-AAC on mobile data). Turns the radio on if it was off. Ends when the phone switches between Wi-Fi and mobile data. |
 | GET | `/status` | JSON, below |
 | POST | `/tune?f=93.5` | Tune; `{"ok":true,"mark":N}` |
 | POST | `/next`, `/prev` | Next or previous saved station; same answer as `/tune` |
@@ -441,6 +461,46 @@ written to the log.
 
 ---
 
+## Reaching the page from anywhere (Tailscale)
+
+The web server listens only on the phone's Wi-Fi address and on 127.0.0.1, never on mobile
+data: the mobile network's private address (`10.x.x.x`, behind the carrier's NAT) might be
+reachable by other customers of the same carrier, and the page has no password. So without
+Tailscale it can only be reached on the home Wi-Fi (or through a route into it). The two
+listeners run separately (`StreamController.serve`), so Wi-Fi coming and going restarts only
+the Wi-Fi one and doesn't cut off listeners who come through Tailscale. When the home internet is down, the page must still be reachable
+over the phone's mobile data. So the app runs **its own Tailscale node** inside its process:
+Tailscale's embeddable Go library (`tsnet`), built with gomobile from
+[`tsbridge/`](../tsbridge/tsbridge.go). It has its own network stack: no VPN permission, and it
+doesn't take Android's one VPN slot.
+
+```
+listener's browser ─► https://your.domain ─► nginx on a tailnet server ─► tailnet ─► node in the app (port 80) ─► 127.0.0.1:<port>
+```
+
+- **Tailnet HTTP** (port 80): plain HTTP for devices in the tailnet, such as a reverse proxy on a
+  server that gives the page its own domain. WireGuard already encrypts it. The Setup page shows
+  the node's tailnet address to point the proxy at. The proxy needs `proxy_buffering off`, or
+  nginx holds back the live audio.
+- Each request goes to the app's web server on `127.0.0.1:<port>` with the listener's address
+  in `X-Forwarded-For`: the last entry the proxy sent (the tailnet's devices are the owner's
+  own), else the tailnet device itself. The app trusts that header only on loopback connections.
+- **No Funnel.** An earlier build also opened a public Tailscale Funnel address. That setting is
+  saved in the node's state and outlives the app, so the bridge clears it (`AllowFunnel`) each
+  time the node starts.
+- **Network changes:** Android stops native code listing network interfaces (since Android 11),
+  so `TailscaleNode` sends them from Java on every change of the default network, as the
+  official Tailscale app does. That needs `ACCESS_NETWORK_STATE`.
+- **Sign in and out:** the Setup page's Tailscale section shows "Sign in to Tailscale" (opens
+  Tailscale's login page in the browser) or, once signed in, the account, the tailnet address
+  and "Sign out" (asks first). Sign out removes the phone from the tailnet. The node's key is
+  kept in `files/tailscale/`, so sign-in happens once. Turn off key expiry for the node in the
+  admin console, or it signs out after 180 days.
+- **Logs** are not uploaded to Tailscale (`TS_NO_LOGS_NO_SUPPORT`).
+- The node runs while streaming runs (it's a job of `StreamController`).
+
+---
+
 ## Saved data
 
 All in the app's private storage (`/data/data/me.daryl.fmstreamer/`):
@@ -448,9 +508,11 @@ All in the app's private storage (`/data/data/me.daryl.fmstreamer/`):
 | Where | Keys |
 |---|---|
 | `shared_prefs/settings.xml` | `port`, `enabled`, `radioWanted` |
+| `shared_prefs/data_use.xml` | `day`, `mobile`, `wifi`: today's data use per network in bytes (saved every 30 s; starts again on a new day) |
 | `shared_prefs/stations.xml` | `list` (comma-separated frequencies, in display order), `labels` (JSON: custom names), `names` (JSON: learned RDS names), `current` |
 | `files/watchdog.log` | One line per event, with a timestamp |
 | `files/listens.jsonl` | Listening history, one JSON object per listen: `start`, `end` (epoch ms), `device`, `address`, `stations` |
+| `files/tailscale/` | The Tailscale node's state (its key and login) and its log state |
 
 A station's display name is its custom label, else its learned RDS name, else none (the page
 shows "FM 93.5").
@@ -504,8 +566,17 @@ The sequence was found by watching the stock FM app (see `experiments/direct-fm/
 ## Build, install, debug
 
 ```bash
+tsbridge/build.sh
+```
+
+```bash
 ./gradlew assembleRelease
 ```
+
+`tsbridge/build.sh` builds the Tailscale node into `app/libs/tsbridge.aar` (about 40 s). It needs
+Go, gomobile and gobind (`go install golang.org/x/mobile/cmd/gomobile@latest
+golang.org/x/mobile/cmd/gobind@latest`) and an Android NDK. Run it once, and again after
+changing anything in `tsbridge/`.
 
 ```bash
 adb install-multiple -r app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/baselineProfiles/0/app-release.dm
@@ -580,3 +651,14 @@ together), under 1% of the battery per hour. With the radio off it's close to ze
   6 s after they're back.
 - **The battery charge counter on this phone reads `1`,** so battery-stats power numbers are
   estimates.
+- **tsnet panicked at start** ("no safe place found to store log state"): it finds no log
+  folder on Android by itself. `TS_LOGS_DIR` now points into `files/tailscale/logs`.
+- **Funnel needs a fix on Android** (not used now): Tailscale leaves its LocalAPI certificate
+  route out of Android builds (`ipn/localapi/cert.go` is `!android`), so Funnel visitors get a
+  TLS error. Registering the route with `localapi.Register("cert/", …)` and calling
+  `LocalBackend().GetCertPEMWithValidity` fixed it.
+- **Traffic counters count loopback.** `TrafficStats.getUidTxBytes` and, on this phone,
+  `getTotalTxBytes` include the hop from the web server to the in-app Tailscale proxy on
+  127.0.0.1. The data meter takes `getTxBytes("lo")` and `getRxBytes("lo")` off the totals.
+- **128 kbps stuttered over 4G** (about 112 kbps got through), hence 64 kbps on mobile data, as
+  HE-AAC so the sound keeps its high frequencies.

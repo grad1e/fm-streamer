@@ -75,11 +75,17 @@ private fun PreviewScreen(
     ) {
       AppFrame(page, onPage = {}, problems = checks.count { !it.ok }, listeningNow = state.listeners, now = previewNow) { shown ->
         when (shown) {
-          Page.HOME -> HomePage(state, checks, previewListens, previewNow, battery, onStart = {}, onStop = {})
+          Page.HOME -> HomePage(
+            state, checks, previewListens, previewNow, battery,
+            com.example.fmstreamer.service.DataUse(sendingKbps = 66, mobileTodayBytes = 41_900_000, wifiTodayBytes = 312_000_000, onMobile = true),
+            onStart = {}, onStop = {},
+          )
           Page.LISTENING -> ListeningPage(previewListens, previewNow)
           Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, canScan = true, actions = noStationActions)
           Page.SETUP -> SetupPage(
             listOf("192.168.1.20"), 8000, onPortChange = {},
+            tailnet = com.example.fmstreamer.web.TailnetStatus(state = "Running", dnsName = "fm-radio.example.ts.net", ip = "100.64.0.7", account = "owner@example.com"),
+            tailnetAction = TailnetAction(), onSignIn = {}, onSignOut = {},
             log = listOf("2026-11-28T17:22:58 Shizuku engine connected", "2026-11-28T17:23:10 a listener connected"),
           )
         }
