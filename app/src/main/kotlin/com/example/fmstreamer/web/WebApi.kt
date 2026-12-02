@@ -6,9 +6,11 @@ import com.example.fmstreamer.data.ListenLog
 import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.RadioController
 import com.example.fmstreamer.service.StreamState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,7 +19,8 @@ import org.json.JSONObject
  * The web page's routes:
  *   GET  /, /app.js, …   the page's files (assets/web)
  *   GET  /stream         live AAC audio (?mark= after a station change)
- *   GET  /status         JSON state (station, song, station list, phone battery)
+ *   GET  /status         JSON state (station, song, station list, phone battery and network)
+ *   GET  /art.png?f=93.5 the lock-screen picture for a station; /icon.png?size=180 the page's icon
  *   POST /tune?f=93.5, /next, /prev, /restart, /radio/on, /radio/off
  */
 class WebApi(
@@ -30,9 +33,41 @@ class WebApi(
   /** A player connected: turn the radio on if it was off. */
   private val onListener: suspend () -> Unit,
 ) {
+  private val artwork = Artwork()
+
+  /**
+   * A station's picture for the lock screen: its frequency on flaps, its name under them. Only for
+   * the playing frequency or a saved one, in a few fixed sizes, so a stranger can't keep the phone
+   * busy drawing pictures.
+   */
+  private suspend fun art(req: Request): Response {
+    val s = state.value
+    val size = size(req) ?: return Response.notFound
+    val asked = req.query["f"]
+    val f = when {
+      asked == null -> s.radio.frequency
+      asked == s.radio.frequency || s.stations.any { it.f == asked } -> asked
+      else -> return Response.notFound
+    } ?: return icon(size)
+    val name = if (f == s.radio.frequency) s.stationName else s.stations.firstOrNull { it.f == f }?.name
+    return png(withContext(Dispatchers.Default) { artwork.station(f, name, size) })
+  }
+
+  private suspend fun icon(size: Int) = png(withContext(Dispatchers.Default) { artwork.icon(size) })
+
+  /** The asked picture size: one of [SIZES] (512 if none asked), else null. */
+  private fun size(req: Request): Int? {
+    val asked = req.query["size"] ?: return 512
+    return asked.toIntOrNull()?.takeIf { it in SIZES }
+  }
+
+  private fun png(bytes: ByteArray) = Response.Body("image/png", bytes, headers = mapOf("Cache-Control" to "max-age=3600"))
+
   suspend fun route(req: Request): Response = when {
     req.path == "/stream" -> probe(req) ?: stream(req)
     req.path == "/status" -> Response.json(statusJson(state.value))
+    req.path == "/art.png" -> art(req)
+    req.path == "/icon.png" -> size(req)?.let { icon(it) } ?: Response.notFound
     req.method == "POST" -> post(req) ?: Response.notFound
     else -> assets.get(req.path) ?: Response.notFound
   }
@@ -115,6 +150,8 @@ class WebApi(
     put("radioWanted", s.radioWanted)
     put("antenna", s.antenna)
     put("listeners", s.listeners)
+    // how the radio phone reaches the internet, shown beside its battery
+    put("network", if (s.mobileData) "mobile" else "wifi")
     put("battery", battery.read()?.let { JSONObject().put("percent", it.percent).put("charging", it.charging) } ?: JSONObject.NULL)
     put("frequency", s.radio.frequency ?: JSONObject.NULL)
     put("station", s.stationName ?: JSONObject.NULL)
@@ -127,6 +164,8 @@ class WebApi(
   private companion object {
     const val OTHERS_WAIT_MS = 3_000L
     const val TAG = "WebApi"
+    /** The picture sizes the page asks for: favicon, iPhone icon, manifest icons, lock screen. */
+    val SIZES = setOf(96, 180, 192, 256, 512)
     /** A byte range with an end ("bytes=0-1"): a player's check, not a request to play. */
     val BOUNDED_RANGE = Regex("bytes=(\\d+)-(\\d+)")
   }

@@ -37,7 +37,7 @@ function createDial(canvas, { onMove, onSettle }) {
     const first = Math.max(DIAL_MIN, Math.floor(value - mid / PX_PER_TENTH) - 1);
     const last = Math.min(DIAL_MAX, Math.ceil(value + mid / PX_PER_TENTH) + 1);
     ctx.textAlign = 'center';
-    ctx.font = '15px system-ui, -apple-system, Roboto, sans-serif';
+    ctx.font = '600 17px "Barlow Condensed", "Roboto Condensed", sans-serif';
     for (let t = first; t <= last; t++) {
       const x = mid + (t - value) * PX_PER_TENTH;
       const whole = t % 10 === 0, half = t % 5 === 0;
@@ -152,6 +152,7 @@ function createDial(canvas, { onMove, onSettle }) {
   });
   new ResizeObserver(draw).observe(canvas);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+  if (document.fonts) document.fonts.ready.then(draw); // the numbers use the page's font
 
   return {
     /** Shows a frequency, unless the user is in the middle of moving the dial. */

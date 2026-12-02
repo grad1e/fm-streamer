@@ -2,38 +2,49 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#111111">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Radio">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icon.svg">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="icon" type="image/png" href="/icon.png?size=96">
+<link rel="apple-touch-icon" href="/icon.png?size=180">
+<link rel="preload" href="/fonts/barlow-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin>
 <title>Radio</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body><main>
-<h1><img src="/icon.svg" alt="">Radio<span class="battery" id="battery" hidden></span></h1>
+<header class="top">
+  <span class="brand">Radio</span>
+  <span class="phone" id="phone" hidden>
+    <span class="net" id="net"></span>
+    <span class="battery" id="battery"></span>
+  </span>
+</header>
 
 <section class="now" aria-live="polite">
-  <div class="station" id="station">…</div>
-  <div class="bigfreq"><span id="bigFreq">--.-</span><span class="unit">MHz</span></div>
+  <div class="flaps" id="flaps" role="img" aria-label="No station yet"></div>
+  <div class="station" id="station">&nbsp;</div>
   <div class="song" id="song"></div>
   <div class="offstation" id="offstation" hidden>No saved station here
     <button class="back" id="back">Back</button></div>
   <div class="dialwrap">
     <canvas id="dial" class="dial" tabindex="0" role="slider" aria-label="Tuning dial"
       aria-valuemin="87.5" aria-valuemax="108"></canvas>
-    <div class="dialhint">Slide the dial sideways to tune</div>
+    <div class="dialhint">Slide sideways to tune</div>
   </div>
   <div class="controls">
-    <button class="round step" id="prev" aria-label="Previous station"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg></button>
-    <button class="round play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
-    <button class="round step" id="next" aria-label="Next station"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8.6 18.6 10 20l8-8-8-8-1.4 1.4 6.6 6.6z"/></svg></button>
+    <button class="round step" id="prev" aria-label="Previous station"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg></button>
+    <button class="round play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+    <button class="round step" id="next" aria-label="Next station"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 18.6 10 20l8-8-8-8-1.4 1.4 6.6 6.6z"/></svg></button>
   </div>
   <div class="hint" id="hint">Tap the big button to listen</div>
 </section>
 
-<section id="stations">
-<h2>Choose a station</h2>
-<div class="grid" id="list"><div class="empty">Loading stations…</div></div>
+<section class="board" id="stations">
+  <h2>Stations</h2>
+  <div class="rows" id="list"><div class="empty">Loading stations…</div></div>
 </section>
 
 <div class="help"><button class="link" id="fix">Sound not working? Tap here</button></div>

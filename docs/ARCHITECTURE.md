@@ -226,11 +226,12 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `HttpServer.kt` | A minimal HTTP/1.0 server: one `ServerSocket` per address it is given (never all networks), one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. `Response.Body` can carry extra headers (such as `Content-Range`). No dependencies. |
+| `HttpServer.kt` | A minimal HTTP/1.0 server: one `ServerSocket` per address it is given (never all networks), one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. `Response.Body` can carry extra headers (such as `Content-Range`, or a `Cache-Control` that replaces the default `no-cache`). No dependencies. |
 | `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. Answers Safari's `Range: bytes=0-1` check on `/stream` with just those bytes (`probe`), so it isn't counted as a listener. |
 | `AudioStream.kt` | Writes `LiveBuffer` frames to one listener until the format changes; counts listeners (`listeners` StateFlow: open stream connections, so a station change briefly counts a device twice while its old and new players overlap). `sample(n)`: the first n bytes of recent audio, for range checks. |
 | `DeviceName.kt` | `deviceName(userAgent)`: a short device name such as "Android · Chrome" or "iPhone · Safari" for the listening history. |
 | `WebAssets.kt` | Serves files from `assets/web/` with a MIME type; caches them; rejects `..`. |
+| `Artwork.kt` | Draws the page's pictures as PNG on the phone: the lock-screen artwork (the frequency on split-flap tiles, the station name under them) and the home-screen icon ("FM" on two tiles). PNG because iPhones show an SVG blurry on the lock screen. Keeps the last 12. |
 | `LocalAddresses.kt` | `wifiAddresses()`: the phone's IPv4 addresses on Wi-Fi (not mobile data, not a VPN), where the server listens and what the Setup page and notification show; `LOOPBACK` (127.0.0.1). `PhoneNetwork.wifiAddresses()` is the same as a flow that follows Wi-Fi changes. |
 | `TailscaleNode.kt` | Runs the app's own Tailscale node (the Go library from `tsbridge/`) while streaming runs; sends it the phone's network interfaces on every network change; publishes `status: StateFlow<TailnetStatus>` for the Setup page; `signIn()` and `signOut()`. See [Reaching the page from anywhere](#reaching-the-page-from-anywhere-tailscale). |
 
@@ -272,11 +273,12 @@ pages and rotating.
 
 | File | Role |
 |---|---|
-| `index.html` | Page structure: header (+ battery), "now playing" card (station, big frequency, song, "No saved station here / Back to …", dial, ⏮ ▶ ⏭), station grid, "Sound not working?" link. |
-| `app.css` | Styles, light/dark via `prefers-color-scheme`. |
-| `app.js` | Player logic, polling, station changes, the dial wiring, battery, Media Session (lock-screen controls). |
+| `index.html` | Page structure, styled as a railway departure board: top line ("Radio", the radio phone's network and battery), the frequency on split-flap tiles, station name, song, "No saved station here / Back to …", the dial, ⏮ ▶ ⏭, the station rows, "Sound not working?" link. |
+| `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. |
+| `app.js` | Player logic, polling, station changes, the dial wiring, the flaps (`setFlaps`: changed tiles flip once on a station change, not while dragging the dial, not with reduced motion), network and battery, Media Session (lock-screen controls and `/art.png` artwork, set only when the station or song changes). |
 | `dial.js` | `createDial(canvas, {onMove, onSettle})`: the canvas tuning dial. |
-| `manifest.json`, `icon.svg` | So the page can be added to a home screen. |
+| `fonts/` | Barlow and Barlow Condensed (WOFF2, SIL OFL 1.1: `docs/licenses/Barlow-OFL.txt` and `BarlowCondensed-OFL.txt`), served from the phone so the page looks right without internet. |
+| `manifest.json` | So the page can be added to a home screen; its icons are `/icon.png?size=192` and `512`. The page also links `/icon.png?size=180` as the iPhone home-screen icon. |
 
 ### Other folders
 
@@ -393,6 +395,8 @@ because of `closeOnCancel`.
 | GET | `/`, `/app.js`, … | Files from `assets/web/` |
 | GET | `/stream[?mark=N]` | Endless `audio/aac` (ADTS; AAC-LC on Wi-Fi, HE-AAC on mobile data). Turns the radio on if it was off. Ends when the phone switches between Wi-Fi and mobile data. A request with a bounded `Range` (`bytes=0-1`, which Safari sends before it plays) gets `206 Partial Content` with just those bytes of recent audio and isn't counted as a listener; before this, every iPhone counted twice and pulled the stream twice. With no audio yet (radio off) it's served as a normal stream. Each stream logs its open and close (`adb logcat -s WebApi`). |
 | GET | `/status` | JSON, below |
+| GET | `/art.png?f=91.9&size=512` | The lock-screen picture for a frequency (its name from the saved stations, or the broadcast name if it's playing). No `f`: the playing one. Only the playing or a saved frequency (else 404). `size` is 96, 180, 192, 256 or 512 (default 512). Cached for an hour by the browser (the page adds the name to the URL, so a rename shows). |
+| GET | `/icon.png?size=180` | The page's icon, "FM" on flaps. |
 | POST | `/tune?f=93.5` | Tune; `{"ok":true,"mark":N}` |
 | POST | `/next`, `/prev` | Next or previous saved station; same answer as `/tune` |
 | POST | `/restart` | Stop and start the radio (the "Sound not working?" link uses it when audio isn't flowing) |
@@ -410,6 +414,7 @@ because of `closeOnCancel`.
   "radioWanted": true,      // false after Stop or idle-off
   "antenna": true,          // earphones plugged in
   "listeners": 1,
+  "network": "wifi",        // how the radio phone reaches the internet: "wifi" or "mobile"
   "battery": {"percent": 68, "charging": false},
   "frequency": "91.9",
   "station": "MANGO",       // custom name, else RDS name

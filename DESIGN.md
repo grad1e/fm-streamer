@@ -25,6 +25,18 @@ colors:
   on-saffron-night: "#191816"
   day-low-night: "#3A3117"
   day-mid-night: "#6A5414"
+  board: "#111110"
+  board-tile: "#232321"
+  board-tile-top: "#2B2B28"
+  board-split: "#080808"
+  board-strip: "#0C0C0B"
+  board-rule: "#2A2A27"
+  board-ink: "#F5F5F0"
+  board-muted: "#A3A29A"
+  board-dim: "#8C8B83"
+  board-amber: "#F5A300"
+  board-on-amber: "#141005"
+  board-red: "#FF6B5E"
 typography:
   numeral-leaf:
     fontFamily: "Barlow Condensed"
@@ -114,6 +126,7 @@ typography:
 rounded:
   tag: "4dp"
   pill: "999dp"
+  flap: "8px"
 spacing:
   hairline: "1dp"
   row-gap: "12dp"
@@ -186,7 +199,7 @@ components:
 
 # Design System: FM Streamer
 
-Scope: the Android app screen (Jetpack Compose, `app/src/main/kotlin/com/example/fmstreamer/ui`). The listener web page in `app/src/main/assets/web` is a separate surface with its own look and is not covered here.
+Scope: the Android app screen (Jetpack Compose, `app/src/main/kotlin/com/example/fmstreamer/ui`), the wall calendar. The listener web page in `app/src/main/assets/web` has its own look, the departure board, described in [Web page](#web-page-the-departure-board) at the end; its colors are the `board-*` tokens.
 
 ## Overview
 
@@ -339,3 +352,28 @@ Material 3 outlined text fields (port, add frequency, rename) on the paper palet
 - **Don't** take colors from the wallpaper (no Material dynamic color).
 - **Don't** dim the leaf with transparency or a scrim; mute its ink instead.
 - **Don't** add a second display-size numeral or a second typeface for words.
+
+## Web page: the departure board
+
+The listener page (`app/src/main/assets/web`) is a railway departure board, for family members
+opening it from an iPhone home screen. Dark only: the board is the world in every light.
+
+- **Flaps (signature).** The playing frequency on split-flap tiles: `board-tile` with a lighter
+  top half (`board-tile-top`), a 2px `board-split` line through the middle, `flap` radius,
+  Barlow Condensed Bold in `board-ink`. The dot is a narrow tile with no background. On a
+  station change only the changed tiles flip, once, staggered 70ms; never while the dial is
+  dragged, and not at all with reduced motion.
+- **Station name** sits under the flaps in Barlow Condensed SemiBold capitals; the song under it
+  in Barlow, `board-muted`.
+- **Amber is the board's lamp:** the play button, the station frequencies, the playing row's lamp
+  and name, the hint line, the saved-station dots on the dial. `board-red` only for problems and
+  a low battery.
+- **Rows, not cards.** Stations are full-width rows split by 1px `board-rule` lines: a lamp, the
+  name, the frequency right-aligned in amber.
+- **Top line:** "Radio" in spaced capitals, then the radio phone's network (icon and "Wi-Fi" or
+  "Mobile data") and battery (icon and percent), both `board-muted`.
+- **Lock screen and icon** are PNGs drawn on the phone (`web/Artwork.kt`) in the same board: the
+  frequency on flaps with the station name in amber; the icon is "FM" on two flaps.
+- **Type:** Barlow Condensed for the board's letters and numbers, Barlow for sentences, both
+  served from the phone. Plain words only; no units or technical terms.
+

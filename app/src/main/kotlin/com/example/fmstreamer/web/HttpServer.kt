@@ -164,7 +164,8 @@ class HttpServer(
   private fun header(status: String, type: String, length: Int, extra: Map<String, String>) =
     ("HTTP/1.0 $status\r\nContent-Type: $type\r\nContent-Length: $length\r\n" +
       extra.entries.joinToString("") { (k, v) -> "$k: $v\r\n" } +
-      "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").toByteArray()
+      (if (extra.keys.any { it.equals("Cache-Control", true) }) "" else "Cache-Control: no-cache\r\n") +
+      "Connection: close\r\n\r\n").toByteArray()
 
   private companion object {
     const val TAG = "HttpServer"
