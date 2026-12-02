@@ -34,7 +34,10 @@ class AacEncoder(private val bitrate: Int, private val highEfficiency: Boolean =
       he = highEfficiency && runCatching { codec.configure(format(he = true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }
         .onFailure { Log.w(TAG, "HE-AAC refused, using AAC-LC: ${it.message}") }
         .isSuccess
-      if (!he) codec.configure(format(he = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      if (!he) {
+        if (highEfficiency) codec.reset() // a refused configure can leave the codec in its error state
+        codec.configure(format(he = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      }
       Log.i(TAG, "encoding ${if (he) "HE-AAC" else "AAC-LC"} at ${bitrate / 1000} kbps")
       codec.start()
       closeOnCancel(pcm) {

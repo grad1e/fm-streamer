@@ -27,7 +27,9 @@ class PhoneNetwork(private val context: Context) {
       override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
         trySend(caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
       }
-      override fun onLost(network: Network) { trySend(false) }
+      // No onLost: losing the default network for a moment (Wi-Fi down, 4G not up yet) isn't
+      // "Wi-Fi". Keep the last answer until the next default network reports itself, or the
+      // stream would switch format twice and cut every listener off twice.
     }
     trySend(cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
     cm.registerDefaultNetworkCallback(callback)

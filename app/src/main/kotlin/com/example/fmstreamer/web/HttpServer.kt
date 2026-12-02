@@ -53,11 +53,17 @@ class HttpServer(
 
   /** Serves until cancelled; cancelling closes the listening sockets and every connection. */
   suspend fun serve() = withContext(Dispatchers.IO) {
-    val servers = addresses.map { address ->
-      ServerSocket().apply {
-        reuseAddress = true // a restart (port or address change) can bind again at once
-        bind(InetSocketAddress(address, port))
+    val servers = mutableListOf<ServerSocket>()
+    try {
+      addresses.forEach { address ->
+        servers += ServerSocket().apply {
+          reuseAddress = true // a restart (port or address change) can bind again at once
+          bind(InetSocketAddress(address, port))
+        }
       }
+    } catch (e: IOException) {
+      servers.forEach { runCatching { it.close() } } // don't keep the port on the addresses that worked
+      throw e
     }
     Log.i(TAG, "listening on ${addresses.joinToString { it.hostAddress ?: "?" }} port $port")
     coroutineScope {

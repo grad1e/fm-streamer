@@ -148,6 +148,9 @@ Key ideas:
   AAC-LC.
 - **HE-AAC in ADTS** uses "implicit signalling": the header says AAC-LC at 22.05 kHz, and the
   decoder finds the SBR data in the frames and plays at 44.1 kHz.
+- **Only a real switch counts.** `PhoneNetwork.mobileData()` ignores losing the default network
+  for a moment (Wi-Fi down, 4G not up yet) and waits for the next network, so a Wi-Fi drop
+  changes the format once, not twice.
 - **Switching network ends every stream.** `StreamController` starts a new encoder when the
   phone moves between Wi-Fi and mobile data (`PhoneNetwork.mobileData()`), and calls
   `LiveBuffer.newFormat()`: the buffer is emptied and each `AudioStream.send` returns, because
@@ -468,7 +471,9 @@ data: the mobile network's private address (`10.x.x.x`, behind the carrier's NAT
 reachable by other customers of the same carrier, and the page has no password. So without
 Tailscale it can only be reached on the home Wi-Fi (or through a route into it). The two
 listeners run separately (`StreamController.serve`), so Wi-Fi coming and going restarts only
-the Wi-Fi one and doesn't cut off listeners who come through Tailscale. When the home internet is down, the page must still be reachable
+the Wi-Fi one and doesn't cut off listeners who come through Tailscale. A listener that fails to
+start (port taken, Wi-Fi address not usable yet) tries again every 5 s; only the first failure
+is logged. When the home internet is down, the page must still be reachable
 over the phone's mobile data. So the app runs **its own Tailscale node** inside its process:
 Tailscale's embeddable Go library (`tsnet`), built with gomobile from
 [`tsbridge/`](../tsbridge/tsbridge.go). It has its own network stack: no VPN permission, and it

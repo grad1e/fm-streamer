@@ -71,12 +71,19 @@ class StreamController(private val app: AppContainer) {
   private suspend fun serveOn(api: WebApi, addresses: Flow<List<InetAddress>>, where: String) {
     combine(app.settings.port, addresses) { port, a -> port to a }.collectLatest { (port, a) ->
       if (a.isEmpty()) return@collectLatest // Wi-Fi off: nothing to listen on
-      try {
-        HttpServer(port, a, api::route).serve()
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        log.add("web server failed on $where, port $port: ${e.message}")
+      // Try again after a failure (the port taken for a moment, a Wi-Fi address not usable yet),
+      // logging only the first one so a lasting problem doesn't fill the event log.
+      var failed = false
+      while (true) {
+        try {
+          HttpServer(port, a, api::route).serve()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          if (!failed) log.add("web server failed on $where, port $port: ${e.message} (trying again every ${SERVER_RETRY_MS / 1000} s)")
+          failed = true
+        }
+        delay(SERVER_RETRY_MS)
       }
     }
   }
@@ -202,6 +209,7 @@ class StreamController(private val app: AppContainer) {
     const val MOBILE_BITRATE = 64_000
     private const val POLL_MS = 2_000L
     private const val ENCODER_RETRY_MS = 1_000L
+    private const val SERVER_RETRY_MS = 5_000L
     private const val LISTENS_SWEEP_MS = 10_000L
   }
 }
