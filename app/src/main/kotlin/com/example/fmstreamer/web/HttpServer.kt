@@ -9,6 +9,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -40,23 +42,45 @@ sealed interface Response {
 
 /**
  * A small HTTP/1.0 server: one coroutine per connection, each request answered by [route] and the
- * connection closed. Enough for a handful of listeners on a LAN, with no dependencies.
+ * connection closed. Enough for a handful of listeners on a LAN, with no dependencies. It listens
+ * only on [addresses] (not on every network the phone has).
  */
-class HttpServer(private val port: Int, private val route: suspend (Request) -> Response) {
+class HttpServer(
+  private val port: Int,
+  private val addresses: List<InetAddress>,
+  private val route: suspend (Request) -> Response,
+) {
 
-  /** Serves until cancelled; cancelling closes the listening socket and every connection. */
+  /** Serves until cancelled; cancelling closes the listening sockets and every connection. */
   suspend fun serve() = withContext(Dispatchers.IO) {
-    val server = ServerSocket(port)
-    Log.i(TAG, "listening on $port")
-    closeOnCancel(server) {
-      coroutineScope {
-        while (true) {
-          val client = try {
-            server.accept()
-          } catch (e: IOException) {
-            break // closed: we're being cancelled
+    val servers = mutableListOf<ServerSocket>()
+    try {
+      addresses.forEach { address ->
+        servers += ServerSocket().apply {
+          reuseAddress = true // a restart (port or address change) can bind again at once
+          bind(InetSocketAddress(address, port))
+        }
+      }
+    } catch (e: IOException) {
+      servers.forEach { runCatching { it.close() } } // don't keep the port on the addresses that worked
+      throw e
+    }
+    Log.i(TAG, "listening on ${addresses.joinToString { it.hostAddress ?: "?" }} port $port")
+    coroutineScope {
+      servers.forEach { server ->
+        launch {
+          closeOnCancel(server) {
+            coroutineScope {
+              while (true) {
+                val client = try {
+                  server.accept()
+                } catch (e: IOException) {
+                  break // closed: we're being cancelled
+                }
+                launch { handle(client) }
+              }
+            }
           }
-          launch { handle(client) }
         }
       }
     }

@@ -177,6 +177,7 @@ fun HomePage(
   listens: List<Listen>,
   now: Long,
   battery: PhoneBattery.Reading?,
+  dataUse: com.example.fmstreamer.service.DataUse,
   onStart: () -> Unit,
   onStop: () -> Unit,
   modifier: Modifier = Modifier,
@@ -194,6 +195,7 @@ fun HomePage(
       onStop = onStop,
     )
     ChecksSection(checks)
+    DataUseSection(dataUse)
   }
 }
 
@@ -208,9 +210,20 @@ fun StationsPage(stations: List<Station>, scan: ScanState, canScan: Boolean, act
 }
 
 @Composable
-fun SetupPage(addresses: List<String>, port: Int, onPortChange: (Int) -> Unit, log: List<String>, modifier: Modifier = Modifier) {
+fun SetupPage(
+  addresses: List<String>,
+  port: Int,
+  onPortChange: (Int) -> Unit,
+  tailnet: com.example.fmstreamer.web.TailnetStatus,
+  tailnetAction: TailnetAction,
+  onSignIn: () -> Unit,
+  onSignOut: () -> Unit,
+  log: List<String>,
+  modifier: Modifier = Modifier,
+) {
   Column(modifier) {
     AddressSection(addresses, port, onPortChange)
+    TailscaleSection(tailnet, tailnetAction, onSignIn, onSignOut)
     LogSection(log)
   }
 }

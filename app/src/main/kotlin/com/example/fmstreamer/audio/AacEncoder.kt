@@ -13,8 +13,15 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 
-/** Encodes PCM (44.1 kHz stereo 16-bit) to AAC-LC in ADTS frames for a [LiveBuffer]. */
-class AacEncoder(private val bitrate: Int) {
+/**
+ * Encodes PCM (44.1 kHz stereo 16-bit) to AAC in ADTS frames for a [LiveBuffer]: AAC-LC, or with
+ * [highEfficiency] HE-AAC (AAC-LC at half the sample rate plus SBR, which rebuilds the high
+ * frequencies; much better sound at low bitrates). If the phone's encoder refuses HE-AAC it
+ * falls back to AAC-LC.
+ */
+class AacEncoder(private val bitrate: Int, private val highEfficiency: Boolean = false) {
+  /** HE-AAC is being produced (the ADTS header then describes the half-rate core). */
+  @Volatile private var he = false
 
   /**
    * Encodes [pcm] into [out] until the caller is cancelled or the PCM source closes. Cancellation
@@ -24,7 +31,14 @@ class AacEncoder(private val bitrate: Int) {
   suspend fun encode(pcm: ParcelFileDescriptor, out: LiveBuffer) = withContext(Dispatchers.IO) {
     val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     try {
-      codec.configure(format(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      he = highEfficiency && runCatching { codec.configure(format(he = true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }
+        .onFailure { Log.w(TAG, "HE-AAC refused, using AAC-LC: ${it.message}") }
+        .isSuccess
+      if (!he) {
+        if (highEfficiency) codec.reset() // a refused configure can leave the codec in its error state
+        codec.configure(format(he = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      }
+      Log.i(TAG, "encoding ${if (he) "HE-AAC" else "AAC-LC"} at ${bitrate / 1000} kbps")
       codec.start()
       closeOnCancel(pcm) {
         ParcelFileDescriptor.AutoCloseInputStream(pcm).use { pump(it, codec, out) }
@@ -39,8 +53,11 @@ class AacEncoder(private val bitrate: Int) {
     }
   }
 
-  private fun format() = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2).apply {
-    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+  private fun format(he: Boolean) = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2).apply {
+    setInteger(
+      MediaFormat.KEY_AAC_PROFILE,
+      if (he) MediaCodecInfo.CodecProfileLevel.AACObjectHE else MediaCodecInfo.CodecProfileLevel.AACObjectLC,
+    )
     setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
     setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
   }
@@ -76,7 +93,7 @@ class AacEncoder(private val bitrate: Int) {
       if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
         val ob = codec.getOutputBuffer(idx)!!
         val frame = ByteArray(info.size + ADTS_HEADER)
-        adtsHeader(frame, frame.size)
+        adtsHeader(frame, frame.size, he)
         ob.position(info.offset)
         ob.get(frame, ADTS_HEADER, info.size)
         out.add(frame)
@@ -90,10 +107,14 @@ class AacEncoder(private val bitrate: Int) {
     const val RATE = 44100
     private const val ADTS_HEADER = 7
 
-    /** 7-byte ADTS header: MPEG-4 AAC-LC, 44.1 kHz (index 4), 2 channels, no CRC. */
-    fun adtsHeader(b: ByteArray, len: Int) {
+    /**
+     * 7-byte ADTS header: MPEG-4 AAC-LC, 2 channels, no CRC. For HE-AAC ([he]) it describes the
+     * AAC-LC core at 22.05 kHz; decoders find the SBR part in the frames themselves ("implicit
+     * signalling", the usual way to carry HE-AAC in ADTS) and play it at 44.1 kHz.
+     */
+    fun adtsHeader(b: ByteArray, len: Int, he: Boolean = false) {
       val profile = 1 // AAC-LC is object type 2; ADTS stores type - 1
-      val freq = 4
+      val freq = if (he) 7 else 4 // 22.05 kHz or 44.1 kHz
       val ch = 2
       b[0] = 0xFF.toByte()
       b[1] = 0xF1.toByte()

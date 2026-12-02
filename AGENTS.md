@@ -12,6 +12,10 @@ the audio pipeline, every file, the HTTP API and the watchdog.
 ## Build and install
 
 ```bash
+tsbridge/build.sh
+```
+
+```bash
 ./gradlew assembleRelease
 ```
 
@@ -24,6 +28,9 @@ adb install-multiple -r app/build/outputs/apk/release/app-release.apk app/build/
   and keeps the app's data.
 - With more than one device connected, add `-s <serial>` (see `adb devices`).
 - The web page is at `http://<phone-ip>:8000/` (the port can be changed in the app).
+- `tsbridge/build.sh` builds the in-app Tailscale node (Go, gomobile) into
+  `app/libs/tsbridge.aar`. Run it once, and after changing `tsbridge/`. It needs Go, gomobile and
+  an Android NDK.
 - There are no unit tests. Verify on the phone and in a browser.
 
 ## Rules

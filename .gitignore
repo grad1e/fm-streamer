@@ -52,3 +52,6 @@ Thumbs.db
 # --- This project --------------------------------------------------------------
 # test recordings from the FM experiments
 experiments/*.wav
+# built by tsbridge/build.sh (about 8 MB)
+app/libs/tsbridge.aar
+experiments/fm-recordings/

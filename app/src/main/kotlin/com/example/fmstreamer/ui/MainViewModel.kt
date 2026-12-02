@@ -10,8 +10,9 @@ import com.example.fmstreamer.radio.FoundStation
 import com.example.fmstreamer.radio.PhoneBattery
 import com.example.fmstreamer.radio.ShizukuStatus
 import com.example.fmstreamer.service.StreamService
+import com.example.fmstreamer.service.DataUse
 import com.example.fmstreamer.service.StreamState
-import com.example.fmstreamer.web.localAddresses
+import com.example.fmstreamer.web.TailnetStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +20,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,6 +34,9 @@ sealed interface ScanState {
   data object Scanning : ScanState
   data class Done(val found: List<FoundStation>) : ScanState
 }
+
+/** The Tailscale button's state: working on it, or the last failure. */
+data class TailnetAction(val busy: Boolean = false, val error: String? = null)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val app = application.appContainer
@@ -47,6 +53,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val log: StateFlow<List<String>> = app.log.recent
   val listens: StateFlow<List<Listen>> = app.listens.all
   val port: StateFlow<Int> = app.settings.port
+
+  /** The app's own Tailscale node. */
+  val tailnet: StateFlow<TailnetStatus> = app.tailscale.status
+
+  private val _tailnetAction = MutableStateFlow(TailnetAction())
+  /** A sign-in or sign-out in progress, or why the last one failed. */
+  val tailnetAction: StateFlow<TailnetAction> = _tailnetAction.asStateFlow()
+
+  /** Starts a Tailscale sign-in; [open] gets the sign-in page to show in a browser. */
+  fun signIn(open: (String) -> Unit) = tailnetAction("Couldn't start signing in") {
+    app.tailscale.signIn().map(open)
+  }
+
+  fun signOut() = tailnetAction("Couldn't sign out") { app.tailscale.signOut() }
+
+  private fun tailnetAction(failure: String, block: suspend () -> Result<Unit>) {
+    if (_tailnetAction.value.busy) return
+    _tailnetAction.value = TailnetAction(busy = true)
+    viewModelScope.launch {
+      val error = block().exceptionOrNull()
+      _tailnetAction.value = TailnetAction(error = error?.let { "$failure: ${it.message}" })
+    }
+  }
 
   /** Shizuku has no change callbacks for install/start, so check it every couple of seconds. */
   val shizuku: StateFlow<ShizukuStatus> = flow {
@@ -72,16 +101,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
 
-  /**
-   * This phone's addresses (Wi-Fi, Tailscale), re-read every 30 s off the main thread: listing
-   * network interfaces is slow enough to stall opening the Setup page.
-   */
-  val addresses: StateFlow<List<String>> = flow {
-    while (true) {
-      emit(withContext(Dispatchers.IO) { localAddresses() })
-      delay(30_000)
-    }
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+  /** The app's network use: speed now and today's totals (zero on a new day until it streams). */
+  val dataUse: StateFlow<DataUse> = combine(app.dataMeter.use, now) { use, _ -> use.forToday() }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.dataMeter.use.value.forToday())
+
+  /** The phone's Wi-Fi addresses, where the page is on the home network (none on mobile data). */
+  val addresses: StateFlow<List<String>> = app.network.wifiAddresses()
+    .map { list -> list.mapNotNull { it.hostAddress } }
+    .flowOn(Dispatchers.IO)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   /** Earphones (the antenna) plugged in, whether or not streaming runs. */
   val earphones: StateFlow<Boolean> = app.antenna.changes()

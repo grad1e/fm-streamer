@@ -10,9 +10,12 @@ import com.example.fmstreamer.data.Stations
 import com.example.fmstreamer.radio.Antenna
 import com.example.fmstreamer.radio.EngineConnection
 import com.example.fmstreamer.radio.PhoneBattery
+import com.example.fmstreamer.radio.PhoneNetwork
 import com.example.fmstreamer.radio.RadioController
+import com.example.fmstreamer.service.DataMeter
 import com.example.fmstreamer.service.StreamState
 import com.example.fmstreamer.web.AudioStream
+import com.example.fmstreamer.web.TailscaleNode
 import com.example.fmstreamer.web.WebAssets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -25,11 +28,14 @@ class AppContainer(context: Context) {
   val listens = ListenLog(context, log)
   val antenna = Antenna(context)
   val battery = PhoneBattery(context)
+  val network = PhoneNetwork(context)
+  val dataMeter = DataMeter(context, network)
   val engine = EngineConnection(context)
   val live = LiveBuffer()
   val audio = AudioStream(live)
   val webAssets = WebAssets(context.assets)
   val radio = RadioController(engine, stations, settings, live, log)
+  val tailscale = TailscaleNode(context, log)
 
   /** Held by a streaming run from start to the end of its teardown, so runs never overlap. */
   val runLock = Mutex()

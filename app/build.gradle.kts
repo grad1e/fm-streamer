@@ -57,6 +57,8 @@ dependencies {
   // Direct FM mode: Shizuku runs our engine as the adb shell user; stubs for the hidden radio API
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
+  // The Tailscale node for the public link: built from tsbridge/ by tsbridge/build.sh
+  implementation(files("libs/tsbridge.aar"))
   compileOnly(project(":radio-stubs"))
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)
