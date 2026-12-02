@@ -10,7 +10,9 @@ import com.example.fmstreamer.web.wifiAddresses
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import java.net.Inet4Address
 
 /** Which network the phone is using for the internet. */
@@ -34,7 +36,7 @@ class PhoneNetwork(private val context: Context) {
     trySend(cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
     cm.registerDefaultNetworkCallback(callback)
     awaitClose { cm.unregisterNetworkCallback(callback) }
-  }.distinctUntilChanged()
+  }.distinctUntilChanged().flowOn(Dispatchers.IO) // binder calls
 
   /** The phone's IPv4 addresses on Wi-Fi, now and on every change; empty while Wi-Fi is off. */
   fun wifiAddresses(): Flow<List<Inet4Address>> = callbackFlow {
@@ -48,5 +50,5 @@ class PhoneNetwork(private val context: Context) {
     // the default request excludes VPNs
     cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
     awaitClose { cm.unregisterNetworkCallback(callback) }
-  }.distinctUntilChanged()
+  }.distinctUntilChanged().flowOn(Dispatchers.IO) // binder calls
 }

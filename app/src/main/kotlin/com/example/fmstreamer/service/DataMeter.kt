@@ -4,12 +4,13 @@ import android.content.Context
 import android.net.TrafficStats
 import android.os.SystemClock
 import com.example.fmstreamer.radio.PhoneNetwork
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -24,7 +25,14 @@ data class DataUse(
   val wifiTodayBytes: Long = 0,
   /** The phone's internet goes over mobile data now. */
   val onMobile: Boolean = false,
-)
+  /** The day the totals are for (yyyy-MM-dd). */
+  val day: String = today(),
+) {
+  /** These totals, or zero when they are from an earlier day (nothing has streamed since midnight). */
+  fun forToday(): DataUse = if (day == today()) this else copy(mobileTodayBytes = 0, wifiTodayBytes = 0, day = today())
+}
+
+private fun today() = LocalDate.now().toString()
 
 /**
  * Measures the phone's network traffic while streaming runs, from Android's whole-device
@@ -40,12 +48,12 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
   private val _use = MutableStateFlow(saved())
   val use: StateFlow<DataUse> = _use.asStateFlow()
 
-  /** Samples the counters until cancelled. */
-  suspend fun run() = coroutineScope {
-    launch { network.mobileData().collect { _use.value = _use.value.copy(onMobile = it) } }
-    var lastTotal = total() ?: return@coroutineScope
-    var lastMobile = mobile() ?: return@coroutineScope
-    var lastSent = sent() ?: return@coroutineScope
+  /** Samples the counters until cancelled. The counters are binder calls, so this runs on IO. */
+  suspend fun run() = withContext(Dispatchers.IO) {
+    launch { network.mobileData().collect { on -> _use.update { it.copy(onMobile = on) } } }
+    var lastTotal = total() ?: return@withContext
+    var lastMobile = mobile() ?: return@withContext
+    var lastSent = sent() ?: return@withContext
     var lastAt = SystemClock.elapsedRealtime()
     var kbps = 0.0
     var sinceSave = 0
@@ -62,18 +70,20 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
         kbps = if (kbps == 0.0) rate else kbps + SMOOTHING * (rate - kbps)
         lastTotal = total; lastMobile = mobile; lastSent = sent; lastAt = at
 
-        val now = rollOver(_use.value)
-        _use.value = now.copy(
-          sendingKbps = kbps.toInt(),
-          mobileTodayBytes = now.mobileTodayBytes + usedMobile,
-          wifiTodayBytes = now.wifiTodayBytes + usedWifi,
-        )
+        rollOver()
+        _use.update {
+          it.copy(
+            sendingKbps = kbps.toInt(),
+            mobileTodayBytes = it.mobileTodayBytes + usedMobile,
+            wifiTodayBytes = it.wifiTodayBytes + usedWifi,
+          )
+        }
         if (++sinceSave * SAMPLE_MS >= SAVE_MS) { save(); sinceSave = 0 }
       }
     } finally {
       withContext(NonCancellable) {
         save()
-        _use.value = _use.value.copy(sendingKbps = null)
+        _use.update { it.copy(sendingKbps = null) }
       }
     }
   }
@@ -91,22 +101,21 @@ class DataMeter(context: Context, private val network: PhoneNetwork) {
   private fun counter(all: Long, loopback: Long): Long? = all.takeIf { it >= 0 }?.minus(loopback.coerceAtLeast(0))
 
   /** Starts today's totals again when the day has changed. */
-  private fun rollOver(use: DataUse): DataUse {
-    val today = LocalDate.now().toString()
-    if (prefs.getString(DAY, null) == today) return use
-    prefs.edit().putString(DAY, today).putLong(MOBILE, 0).putLong(WIFI, 0).apply()
-    return use.copy(mobileTodayBytes = 0, wifiTodayBytes = 0)
+  private fun rollOver() {
+    if (_use.value.day == today()) return
+    _use.update { it.forToday() }
+    save()
   }
 
   private fun save() {
     val use = _use.value
-    prefs.edit().putString(DAY, LocalDate.now().toString())
-      .putLong(MOBILE, use.mobileTodayBytes).putLong(WIFI, use.wifiTodayBytes).apply()
+    prefs.edit().putString(DAY, use.day).putLong(MOBILE, use.mobileTodayBytes).putLong(WIFI, use.wifiTodayBytes).apply()
   }
 
-  private fun saved(): DataUse =
-    if (prefs.getString(DAY, null) != LocalDate.now().toString()) DataUse()
-    else DataUse(mobileTodayBytes = prefs.getLong(MOBILE, 0), wifiTodayBytes = prefs.getLong(WIFI, 0))
+  private fun saved(): DataUse {
+    val day = prefs.getString(DAY, null) ?: return DataUse()
+    return DataUse(mobileTodayBytes = prefs.getLong(MOBILE, 0), wifiTodayBytes = prefs.getLong(WIFI, 0), day = day).forToday()
+  }
 
   private companion object {
     const val LOOPBACK = "lo"

@@ -36,8 +36,12 @@ class StreamService : LifecycleService() {
     val onFailure = CoroutineExceptionHandler { _, e -> app.log.add("internal error: $e") }
     lifecycleScope.launch(onFailure) { StreamController(app).run() }
     lifecycleScope.launch {
-      combine(app.state.map { Triple(it.engineConnected, it.antenna, it.listeners) }.distinctUntilChanged(), app.settings.port) { _, port -> port }
-        .collect { port -> notification.show(app.state.value, port) }
+      combine(
+        app.state.map { Triple(it.engineConnected, it.antenna, it.listeners) }.distinctUntilChanged(),
+        app.settings.port,
+        app.network.wifiAddresses().map { list -> list.mapNotNull { it.hostAddress } },
+      ) { _, port, addresses -> port to addresses }
+        .collect { (port, addresses) -> notification.show(app.state.value, port, addresses) }
     }
     lifecycleScope.launch {
       app.state.map { it.radio.on }.distinctUntilChanged().collect(locks::hold)

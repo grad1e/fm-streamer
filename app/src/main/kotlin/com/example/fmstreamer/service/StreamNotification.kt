@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import com.example.fmstreamer.ui.MainActivity
 import com.example.fmstreamer.ui.listenersText
-import com.example.fmstreamer.web.wifiAddresses
 
 /** The service's ongoing notification: what's wrong, or who's listening and where. */
 class StreamNotification(private val context: Context) {
@@ -18,11 +17,12 @@ class StreamNotification(private val context: Context) {
     manager.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_LOW))
   }
 
-  fun build(state: StreamState, port: Int): Notification {
+  /** [addresses]: the phone's Wi-Fi addresses (read off the main thread by the caller). */
+  fun build(state: StreamState, port: Int, addresses: List<String> = emptyList()): Notification {
     val (title, text) = when {
       !state.engineConnected -> "Shizuku isn't running" to "Open Shizuku and start it to turn the radio on."
       !state.antenna -> "Earphones unplugged: plug them back in" to "The FM radio needs wired earphones as its antenna."
-      else -> "FM Streamer · ${listenersText(state.listeners)}" to wifiAddresses(context).joinToString("  ") { "http://${it.hostAddress}:$port" }
+      else -> "FM Streamer · ${listenersText(state.listeners)}" to addresses.joinToString("  ") { "http://$it:$port" }
     }
     val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     val stop = PendingIntent.getService(
@@ -38,7 +38,7 @@ class StreamNotification(private val context: Context) {
       .build()
   }
 
-  fun show(state: StreamState, port: Int) = manager.notify(ID, build(state, port))
+  fun show(state: StreamState, port: Int, addresses: List<String>) = manager.notify(ID, build(state, port, addresses))
 
   companion object {
     const val ID = 1
