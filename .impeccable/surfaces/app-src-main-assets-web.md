@@ -11,7 +11,7 @@ Scope: the listening page in `app/src/main/assets/web`, plus the lock-screen art
 renders for it (`web/Artwork.kt`). Mode: Operate.
 Not in scope: the Android app screen.
 
-Audience and job: family members (parents, on an iPhone 13; Daryl on an iPhone 11 Pro Max),
+Audience and job: family members, mostly on iPhones,
 mostly from the home-screen icon, sometimes from the lock screen. Job: start the radio, change
 station, stop. Plain words only; no technical terms or numbers that need explaining. All
 existing functions stay: play/stop (turns the radio on/off), previous/next, the tuning dial with

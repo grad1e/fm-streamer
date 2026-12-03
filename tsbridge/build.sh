@@ -13,7 +13,7 @@ if [ -z "${ANDROID_NDK_HOME:-}" ]; then
 fi
 export ANDROID_NDK_HOME
 mkdir -p ../app/libs
-gomobile bind -target=android/arm64 -androidapi 29 -javapkg me.daryl.fmstreamer.ts \
+gomobile bind -target=android/arm64 -androidapi 29 -javapkg com.grad1e.fmstreamer.ts \
   -ldflags="-s -w" -trimpath -o ../app/libs/tsbridge.aar .
 rm -f ../app/libs/tsbridge-sources.jar
 ls -lh ../app/libs/tsbridge.aar

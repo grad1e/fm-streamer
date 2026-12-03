@@ -9,10 +9,10 @@ android
 ## Users
 
 - **The owner (operator).** One person who set up an old phone as a home FM streamer for their
-  parents. They open the app screen occasionally, on the phone itself, to check that the radio
+  family. They open the app screen occasionally, on the phone itself, to check that the radio
   is on air, see who is listening, or fix something (Shizuku stopped, earphones unplugged,
   battery). They are technical: they built and installed the app.
-- **The listeners** (the owner's parents) never see the app screen. They use the web page in
+- **The listeners** (family members) never see the app screen. They use the web page in
   `app/src/main/assets/web/`, a separate surface with its own design.
 - Anyone who forks the repository later is a secondary reader of the code, not a design target
   for the app screen.
