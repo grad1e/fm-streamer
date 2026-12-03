@@ -1,16 +1,16 @@
 # FM Streamer
 
 Turn an old Android phone with an FM radio into a radio station you can listen to from any
-browser.
+browser, at home or anywhere else.
 
 The phone tunes the FM radio, records it, and serves a simple web page. Open the page on another
 phone or computer, press play, and hear the radio. The page also lets you change station, tune
 with a dial, and turn the radio off.
 
 <p align="center">
-  <img src="docs/images/web-page-light.png" alt="The web page in light mode: station name, a big 91.9 MHz, a tuning dial, play controls and a grid of stations" width="300">
+  <img src="docs/images/web-page-start.png" alt="The web page before playing: 91.9 on split-flap tiles, the station name MANGO and the song below it, Wi-Fi and 72% battery at the top, and a big amber play button" width="300">
   &nbsp;
-  <img src="docs/images/web-page-dark.png" alt="The same page in dark mode" width="300">
+  <img src="docs/images/web-page-playing.png" alt="The web page while playing: the same tiles, a tuning strip, previous, stop and next buttons, and a departure-board list of stations with MANGO lit as playing" width="300">
 </p>
 
 The app on the phone is a small console for whoever looks after it. Home answers "is it on air,
@@ -22,24 +22,35 @@ own page.
   &nbsp;
   <img src="docs/images/app-problem.png" alt="Home with problems: a red band saying Shizuku isn't running, with an Open button, and Earphones unplugged; the tag says NO RADIO" width="200">
   &nbsp;
-  <img src="docs/images/app-listening.png" alt="The Listening page: a calendar of the last 30 days with each day shaded by how long the family listened, and today's listens below with device, IP address and stations" width="200">
+  <img src="docs/images/app-listening.png" alt="The Listening page: a calendar of the last 30 days with each day shaded by how long the family listened, today's listening time and data use, and today's listens with device, IP address and stations" width="200">
   &nbsp;
-  <img src="docs/images/app-home-dark.png" alt="Home in dark mode" width="200">
+  <img src="docs/images/app-stations.png" alt="The Stations page: saved stations with drag handles, a Scan for stations button and a box to type a frequency" width="200">
 </p>
 
 ## Features
 
-- **Live FM in the browser.** AAC audio at 128 kbps, playable in any modern browser, with
-  lock-screen controls.
-- **Station list.** Scan for stations or add them by frequency, then rename and reorder them in
-  the app. Station names and song titles come from RDS when the station sends them.
+- **Live FM in the browser.** AAC audio, playable in any modern browser.
+  - 128 kbps on Wi-Fi.
+  - HE-AAC at 64 kbps when the phone is on mobile data, about half the data with the same
+    sound range.
+- **Lock-screen controls.** The station name and the frequency on split-flap tiles show on
+  the lock screen and in Control Center on an iPhone. Some Android phones (such as vivo) don't
+  show lock-screen controls for any browser tab.
+- **Listen from anywhere, kept private.** The app runs its own [Tailscale](https://tailscale.com/)
+  node, so the page can be reached outside home, even when the phone's Wi-Fi is down and it is on
+  mobile data. A **family link** keeps strangers out: you share it once, and you can replace it
+  at any time, which locks out the old one.
+- **Station list.** Scan for stations or add them by frequency, then rename them and drag to
+  reorder them in the app. Station names and song titles come from RDS when the station sends
+  them.
 - **Tuning dial.** Slide it sideways, or use the mouse or arrow keys, to pick any frequency. It
   lands on a saved station when you stop close to one, ignores page scrolls and stray taps, and
   offers a one-tap way back if you end up between stations.
 - **Gap-free station changes.** The old station keeps playing until the new one starts, and
   the page only says "Playing" once there is sound.
-- **Made for non-technical listeners.** One big button, plain-language status messages, large
-  touch targets that stay round on small screens, light and dark themes.
+- **Made for non-technical listeners.** A dark page styled like a railway departure board: one
+  big button, plain-language status messages and large touch targets. It can be added to the
+  home screen like an app.
 - **Looks after itself.**
   - Restarts the radio if the sound stops.
   - Turns the radio off after 5 minutes with nobody listening, and back on when someone
@@ -47,13 +58,15 @@ own page.
   - Starts again after the phone reboots.
 - **Works with the screen off.** Holds a wake lock only while the radio is on (about 42 mAh per
   hour while streaming on the test phone).
-- **Shows the phone's battery** on the web page, so someone notices before it runs flat.
+- **Shows the phone's battery and network** (Wi-Fi or mobile) on the web page, so someone
+  notices before it runs flat.
 - **Listening history** in the app: a calendar of the last 30 days shaded by how long the family
-  listened, and for each listen when it started, how long it lasted, the device (such as
-  "iPhone · Safari"), its IP address and the stations heard. Kept on the phone for 30 days.
-- **An app screen that shows problems first.** Home shows whether it's on air, who is listening
-  and the battery. Anything broken (Shizuku stopped, earphones unplugged, battery settings) takes
-  over the top with a one-tap fix. Light and dark themes.
+  listened. For each listen it shows when it started, how long it lasted, the device (such as
+  "iPhone · Safari"), its IP address and the stations heard, plus each day's mobile data and
+  Wi-Fi use. Kept on the phone for 30 days.
+- **An app screen that shows problems first.** Home shows whether it's on air, who is listening,
+  the battery and today's data use. Anything broken (Shizuku stopped, earphones unplugged,
+  battery settings) takes over the top with a one-tap fix. Light and dark themes.
 
 ## Requirements
 
@@ -64,7 +77,10 @@ own page.
 - **[Shizuku](https://shizuku.rikka.app/)**, installed and running. Android doesn't let normal
   apps use the FM tuner, but the adb shell user can, and Shizuku lets this app run its radio code
   as that user.
-- Wi-Fi. The listeners need to reach the phone over the network.
+- **Wi-Fi**, so listeners can reach the phone. Mobile data works as a backup for listeners who
+  come through Tailscale.
+- **For listening outside home:** a Tailscale account, and a server in your tailnet with a
+  reverse proxy (such as nginx) if you want the page on your own domain.
 
 ## Setup
 
@@ -84,13 +100,35 @@ Shizuku versions that start on boot fix this.
 
 ### Listening from outside home
 
-The page is only on your local network. To reach it from elsewhere, put it behind something like
-[Tailscale](https://tailscale.com/) (Serve or Funnel) or a reverse proxy. The app doesn't
-handle this itself.
+1. On the app's **Setup** page, tap **Sign in to Tailscale**. The phone joins your tailnet, and
+   Setup shows its tailnet address.
+2. In the Tailscale admin console, turn off key expiry for the phone, or it signs out after
+   180 days.
+3. Point a reverse proxy on a server in your tailnet at the phone's tailnet address (port 80)
+   to give the page its own domain. With nginx, set `proxy_buffering off`, or it holds back the
+   live audio.
+4. On the **Setup** page, type in the domain and tap **Make a family link**. Share the link with
+   your family. Opening it once lets that browser in; it stays in as long as the page is opened
+   at least once every 400 days.
+
+Requests from the internet without the family link get a short "This radio is private" page. On
+the home Wi-Fi, no link is needed. If the link may have leaked, tap **New link**: the old one
+stops working at once. The details are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-family-link).
 
 ## Building
 
-You need JDK 17+ and the Android SDK.
+You need:
+- JDK 17+ and the Android SDK.
+- For the in-app Tailscale node: Go, [gomobile](https://pkg.go.dev/golang.org/x/mobile/cmd/gomobile)
+  and the Android NDK.
+
+Build the Tailscale node once (and again after changing `tsbridge/`). It writes
+`app/libs/tsbridge.aar`.
+
+```bash
+tsbridge/build.sh
+```
 
 ```bash
 ./gradlew assembleRelease
@@ -108,13 +146,15 @@ for a store.
 
 ```
 FM tuner ─► recorder (runs as the shell user via Shizuku) ─► pipe ─► AAC encoder ─► 10 s buffer ─► HTTP ─► browsers
+                                                                                                    └─► in-app Tailscale node ─► browsers outside home
 ```
 
 The web page is plain HTML, CSS and JavaScript in `app/src/main/assets/web/`. The app screen is
 Jetpack Compose.
 
 The full guide is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). It covers the two processes,
-the audio pipeline, every file, the HTTP API, the watchdog and the phone-specific parts.
+the audio pipeline, every file, the HTTP API, the watchdog, Tailscale, the family link and the
+phone-specific parts.
 
 ## Other phones
 
@@ -130,8 +170,10 @@ Another chipset needs its own way of doing these three things. Ports are welcome
 ## Limits
 
 - One station at a time (the phone has one tuner).
-- Built for a handful of listeners on a home network, not for public broadcasting.
+- Built for a handful of listeners (a family), not for public broadcasting.
 - Uses hidden Android APIs, so an Android update could break it.
+- On an iPhone, a station change takes about 4–5 seconds before sound starts, because Safari
+  buffers the stream first (mostly; the server adds little).
 
 ## License
 

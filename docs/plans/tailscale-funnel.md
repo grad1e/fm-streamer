@@ -5,7 +5,7 @@
 > ARCHITECTURE.md, "Reaching the page from anywhere"). The rest of this plan is kept for
 > reference.
 
-**Status:** planned, not started. Step 1 needs the phone connected to the laptop.
+**Status:** done. Built and tested; Funnel was later dropped (see the outcome above).
 
 ## Why
 
