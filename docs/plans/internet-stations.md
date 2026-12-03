@@ -1,6 +1,6 @@
 # Plan: internet radio stations
 
-**Status:** planned, not started. The [public link plan](tailscale-funnel.md) it waited for is done.
+**Status:** planned, not started.
 
 ## Why
 
