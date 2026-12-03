@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import me.daryl.fmstreamer.ts.tsbridge.Tsbridge
+import com.grad1e.fmstreamer.ts.tsbridge.Tsbridge
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

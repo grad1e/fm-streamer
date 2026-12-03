@@ -65,7 +65,7 @@ class StreamService : LifecycleService() {
   }
 
   companion object {
-    const val ACTION_STOP = "me.daryl.fmstreamer.STOP"
+    const val ACTION_STOP = "com.grad1e.fmstreamer.STOP"
 
     fun start(context: Context) {
       context.appContainer.settings.apply {

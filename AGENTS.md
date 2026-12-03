@@ -89,7 +89,7 @@ adb logcat -s FmEngine AacEncoder EngineConnection HttpServer WebApi
 ```
 
 ```bash
-adb shell run-as me.daryl.fmstreamer tail -50 files/watchdog.log
+adb shell run-as com.grad1e.fmstreamer tail -50 files/watchdog.log
 ```
 
 `run-as` only works on the debug build (`./gradlew assembleDebug`).

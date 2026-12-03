@@ -1,4 +1,4 @@
-module me.daryl/fmstreamer/tsbridge
+module github.com/grad1e/fm-streamer/tsbridge
 
 go 1.27.4
 

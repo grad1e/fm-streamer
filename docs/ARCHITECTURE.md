@@ -38,7 +38,7 @@ flowchart LR
     T[FM tuner<br/>RadioTuner] --> R[AudioRecord<br/>source 1998]
     R --> P[(PCM pipe)]
   end
-  subgraph app["App process (me.daryl.fmstreamer)"]
+  subgraph app["App process (com.grad1e.fmstreamer)"]
     P --> E[AacEncoder<br/>MediaCodec AAC-LC 128 kbps<br/>HE-AAC 64 kbps on mobile data]
     E --> B[LiveBuffer<br/>last 10 s of frames]
     B --> A[AudioStream]
@@ -445,7 +445,7 @@ because of `closeOnCancel`.
 - Input: drag sideways, mouse click (jumps the clicked spot to the needle), mouse wheel, arrow
   keys (±0.1), PageUp/PageDown (±1). `onSettle(tenths, how)` says which: `drag`, `click` or
   `step`. Only a `drag` snaps to a nearby saved station, so keys and the wheel can still fine-tune.
-- **Built not to change station by accident** (the parents scroll past it on phones):
+- **Built not to change station by accident** (listeners scroll past it on phones):
   `touch-action: pan-y` lets vertical scrolls through; a drag only starts after the pointer has
   moved 8 px more sideways than up or down; a finger tap does nothing.
 - `show(t)` is ignored while the user is moving it (`active`), so polling doesn't fight the user.
@@ -549,7 +549,7 @@ proxy avoids the first.
 
 ## Saved data
 
-All in the app's private storage (`/data/data/me.daryl.fmstreamer/`):
+All in the app's private storage (`/data/data/com.grad1e.fmstreamer/`):
 
 | Where | Keys |
 |---|---|
@@ -654,11 +654,11 @@ adb logcat -s FmEngine AacEncoder EngineConnection HttpServer
 These two need the debug build:
 
 ```bash
-adb shell run-as me.daryl.fmstreamer tail -50 files/watchdog.log
+adb shell run-as com.grad1e.fmstreamer tail -50 files/watchdog.log
 ```
 
 ```bash
-adb shell run-as me.daryl.fmstreamer cat files/listens.jsonl
+adb shell run-as com.grad1e.fmstreamer cat files/listens.jsonl
 ```
 
 ```bash

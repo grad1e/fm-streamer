@@ -8,7 +8,7 @@ android {
   namespace = "com.example.fmstreamer"
   compileSdk = 37
   defaultConfig {
-    applicationId = "me.daryl.fmstreamer"
+    applicationId = "com.grad1e.fmstreamer"
     minSdk = 29
     targetSdk = 37
     versionCode = 1
