@@ -1,0 +1,8 @@
+<!-- FM Listener: an amber split-flap tile with a play mark, on the black board. 108-unit grid like an Android adaptive icon; the visible part is the middle 72. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <rect width="108" height="108" fill="#111110"/>
+  <path d="M37,32h34a5,5 0 0 1 5,5v17h-44v-17a5,5 0 0 1 5,-5z" fill="#F5A300"/>
+  <path d="M32,54h44v17a5,5 0 0 1 -5,5h-34a5,5 0 0 1 -5,-5z" fill="#E09500"/>
+  <rect x="32" y="53.5" width="44" height="1" fill="#7A5200"/>
+  <path d="M46,41L68,54L46,67Z" fill="#141005" stroke="#141005" stroke-width="2" stroke-linejoin="round"/>
+</svg>
