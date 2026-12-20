@@ -61,8 +61,12 @@ class SignInGate(private val users: Users, private val assets: WebAssets, privat
       SignInLimit.Start.Go -> Unit
     }
     val form = req.form()
-    val done = users.signIn(form["name"].orEmpty(), form["password"].orEmpty(), deviceName(req.headers["user-agent"]))
+    val device = deviceName(req.headers["user-agent"])
+    val done = users.signIn(form["name"].orEmpty(), form["password"].orEmpty(), device)
     if (done == null) {
+      // Address and device only: never what was typed (people sometimes type a password into the
+      // username box). The limit above caps these lines at about 50 every 15 minutes.
+      log.add("Wrong username or password from $address ($device)")
       delay(FAIL_DELAY_MS) // the try is already counted; this only slows a guesser further
       return json("""{"ok":false}""", UNAUTHORIZED)
     }

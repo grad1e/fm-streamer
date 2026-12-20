@@ -555,15 +555,18 @@ phone's Wi-Fi address and needs no sign-in. Your own devices on the tailnet need
 - Sessions: a random 32-byte token in the cookie; only its SHA-256 is stored, so the file alone
   signs no one in. At most 10 per person (the one unused longest goes). A session unused for
   400 days is dropped.
-- Never logged: passwords, tokens, or the name typed in a failed sign-in. The event log notes
-  sign-ins (name and device), adding, removing and new passwords.
+- Never logged: passwords, tokens, or the username typed in a failed sign-in. The event log
+  notes sign-ins (username and device), each wrong try (address and device only), lockouts,
+  adding, removing and new passwords.
 
 **Wrong tries** (`SignInLimit`, checked before any hashing; a try counts when it starts):
 - 5 tries in 15 minutes from one address pause sign-in from that address (`429 {"wait":<minutes>}`).
   The address is the last `X-Forwarded-For` entry from the proxy. A right password clears it.
 - 50 tries in 15 minutes from all addresses together pause sign-in for everyone, against bots
-  that spread over many addresses. Trade-off: such a bot can stop new sign-ins for a while, but
-  phones already signed in keep listening.
+  that spread over many addresses. Trade-off: while paused, even the right password is refused
+  (the limit is checked before the password), so such a bot can stop new sign-ins for up to
+  15 minutes at a time. Phones already signed in keep listening, and the home Wi-Fi needs no
+  sign-in at all.
 
 Every `session` cookie a browser sends is checked, so an old one beside a new one doesn't lock
 it out. The Listening history shows the signed-in name next to the device.
