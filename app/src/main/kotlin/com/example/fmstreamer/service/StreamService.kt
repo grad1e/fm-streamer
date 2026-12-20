@@ -37,11 +37,13 @@ class StreamService : LifecycleService() {
     lifecycleScope.launch(onFailure) { StreamController(app).run() }
     lifecycleScope.launch {
       combine(
-        app.state.map { Triple(it.engineConnected, it.antenna, it.listeners) }.distinctUntilChanged(),
+        app.state.map { listOf(it.engineConnected, it.antenna, it.listeners, it.radio.frequency, it.radio.ps) }.distinctUntilChanged(),
         app.settings.port,
         app.network.wifiAddresses().map { list -> list.mapNotNull { it.hostAddress } },
-      ) { _, port, addresses -> port to addresses }
-        .collect { (port, addresses) -> notification.show(app.state.value, port, addresses) }
+        // who: the open listens, by signed-in username or else the device
+        app.listens.all.map { all -> all.filter { it.end == null }.map { it.user ?: it.device }.distinct() }.distinctUntilChanged(),
+      ) { _, port, addresses, who -> Triple(port, addresses, who) }
+        .collect { (port, addresses, who) -> notification.show(app.state.value, port, addresses, who) }
     }
     lifecycleScope.launch {
       app.state.map { it.radio.on }.distinctUntilChanged().collect(locks::hold)
