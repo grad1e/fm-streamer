@@ -1,0 +1,13 @@
+<!-- FM Streamer (the radio app): a split-flap tile reading FM, sending radio waves. 108-unit grid like an Android adaptive icon; the visible part is the middle 72. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <rect width="108" height="108" fill="#F4B400"/>
+  <g transform="translate(54 54) scale(0.84) translate(-54 -54)">
+  <path d="M47.87,36.86A8,8 0 0 1 60.13,36.86" fill="none" stroke="#171717" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M42.51,32.36A15,15 0 0 1 65.49,32.36" fill="none" stroke="#171717" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M37,42h34a5,5 0 0 1 5,5v14h-44v-14a5,5 0 0 1 5,-5z" fill="#2A2A27"/>
+  <path d="M32,61h44v14a5,5 0 0 1 -5,5h-34a5,5 0 0 1 -5,-5z" fill="#1C1C1A"/>
+  <path d="M36.5,49h14v4h-9v2h8v4h-8v14h-5z" fill="#FAF8F2"/>
+  <path d="M54.5,49h5l3.5,10 3.5,-10h5v24h-4.5v-15l-3,8.5h-2l-3,-8.5v15h-4.5z" fill="#FAF8F2"/>
+  <rect x="32" y="60.6" width="44" height="1" fill="#171717"/>
+  </g>
+</svg>

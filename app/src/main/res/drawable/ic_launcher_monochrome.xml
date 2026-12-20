@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One-colour version for themed icons: the tile with FM cut out, and the waves. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 84% around the centre, so the tile and waves sit inside round masks. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.84" android:scaleY="0.84">
+        <path android:strokeColor="#FF000000" android:strokeWidth="3.6" android:strokeLineCap="round"
+            android:pathData="M47.87,36.86A8,8 0 0 1 60.13,36.86" />
+        <path android:strokeColor="#FF000000" android:strokeWidth="3.6" android:strokeLineCap="round"
+            android:pathData="M42.51,32.36A15,15 0 0 1 65.49,32.36" />
+        <path android:fillColor="#FF000000" android:fillType="evenOdd"
+            android:pathData="M37,42h34a5,5 0 0 1 5,5v28a5,5 0 0 1 -5,5h-34a5,5 0 0 1 -5,-5v-28a5,5 0 0 1 5,-5z M36.5,49h14v4h-9v2h8v4h-8v14h-5z M54.5,49h5l3.5,10 3.5,-10h5v24h-4.5v-15l-3,8.5h-2l-3,-8.5v15h-4.5z" />
+    </group>
+</vector>
