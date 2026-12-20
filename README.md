@@ -45,6 +45,9 @@ own page.
 - **Station list.** Scan for stations or add them by frequency, then rename them and drag to
   reorder them in the app. Station names and song titles come from RDS when the station sends
   them.
+- **An app for listening,** for Android and iPhone, in [`listener/`](listener/README.md). It
+  looks like the web page but keeps playing in the background, where phones cut off a browser
+  tab after 20 or 30 minutes. It has lock-screen controls and layouts for tablets and foldables.
 - **Tuning dial.** Slide it sideways, or use the mouse or arrow keys, to pick any frequency. It
   lands on a saved station when you stop close to one, ignores page scrolls and stray taps, and
   offers a one-tap way back if you end up between stations.

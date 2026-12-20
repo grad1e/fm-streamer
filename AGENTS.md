@@ -31,6 +31,8 @@ adb install-multiple -r app/build/outputs/apk/release/app-release.apk app/build/
 - `tsbridge/build.sh` builds the in-app Tailscale node (Go, gomobile) into
   `app/libs/tsbridge.aar`. Run it once, and after changing `tsbridge/`. It needs Go, gomobile and
   an Android NDK.
+- The listener app in `listener/` is a separate Gradle project (Kotlin Multiplatform). Build it
+  from that folder; see [listener/README.md](listener/README.md).
 - There are no unit tests. Verify on the phone and in a browser.
 
 ## Rules
