@@ -20,9 +20,6 @@ class StreamNotification(private val context: Context) {
   private val manager = context.getSystemService(NotificationManager::class.java)
 
   init {
-    // A channel's importance can't be raised once made, so the louder one gets a new id; the old
-    // silent one goes away.
-    manager.deleteNotificationChannel(OLD_CHANNEL)
     manager.createNotificationChannel(
       NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_DEFAULT).apply {
         description = "Who is listening, on the lock screen and in the status bar. No sound."
@@ -81,7 +78,7 @@ class StreamNotification(private val context: Context) {
 
   companion object {
     const val ID = 1
+    /** A new id, not the earlier silent "stream": a channel's importance can't be raised once made. */
     private const val CHANNEL = "stream_listeners"
-    private const val OLD_CHANNEL = "stream"
   }
 }
