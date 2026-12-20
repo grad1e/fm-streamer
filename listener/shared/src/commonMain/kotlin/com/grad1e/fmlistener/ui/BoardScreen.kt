@@ -341,7 +341,9 @@ private fun Controls(state: BoardState, actions: BoardActions, compact: Boolean,
   Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
     RoundButton(Glyph.Previous, "Previous station", small, Board.tile, Board.ink, enabled = skip, onClick = actions.onPrevious)
     val stop = state.listening
-    Box(contentAlignment = Alignment.Center) {
+    // Always sized for the spinner ring, so the ring appearing never makes the row taller
+    // (that pushed the dial up and down).
+    Box(Modifier.size(big + 12.dp), contentAlignment = Alignment.Center) {
       RoundButton(
         if (stop) Glyph.Stop else Glyph.Play,
         if (stop) "Stop" else "Play",
