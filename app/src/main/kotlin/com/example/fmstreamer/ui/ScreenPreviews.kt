@@ -30,7 +30,7 @@ private val previewStations = listOf(
 
 private val previewListens: List<Listen> = buildList {
   val day = 86_400_000L
-  add(Listen(previewNow - 20 * 60_000, null, "iPhone · Safari", "192.168.1.1", listOf("Radio Mango (91.9)")))
+  add(Listen(previewNow - 20 * 60_000, null, "iPhone · Safari", "203.0.113.7", listOf("Radio Mango (91.9)"), user = "Asha"))
   add(Listen(previewNow - 9 * 3_600_000, previewNow - 8 * 3_600_000, "Android · Chrome", "192.168.1.105", listOf("RED (93.5)", "Club FM (94.3)")))
   listOf(1 to 45, 2 to 0, 3 to 70, 5 to 130, 6 to 20, 8 to 95, 10 to 40, 12 to 160, 15 to 25, 17 to 60, 20 to 110, 23 to 35, 26 to 80, 28 to 15)
     .filter { it.second > 0 }
@@ -65,6 +65,14 @@ private val noStationActions = object : StationActions {
   override fun scan() = Unit
 }
 
+private val noUserActions = UserActions({ _, _ -> }, { _, _, _ -> }, {}, {}, {}, {})
+
+private val previewPeople = listOf(
+  com.example.fmstreamer.data.Person("a", "Asha", previewNow - 20 * 86_400_000L, listOf("iPhone · Safari"), previewNow - 3 * 3_600_000L),
+  com.example.fmstreamer.data.Person("b", "Ravi", previewNow - 20 * 86_400_000L, listOf("iPhone · Safari", "Mac · Safari"), previewNow - 26 * 3_600_000L),
+  com.example.fmstreamer.data.Person("c", "Meera", previewNow - 86_400_000L, emptyList(), null),
+)
+
 @Composable
 private fun PreviewScreen(
   state: StreamState,
@@ -72,6 +80,7 @@ private fun PreviewScreen(
   device: DeviceChecks,
   battery: PhoneBattery.Reading?,
   page: Page = Page.HOME,
+  usersAction: UsersAction = UsersAction(),
 ) {
   FMStreamerTheme {
     val checks = healthChecks(shizuku, device, noActions)
@@ -90,12 +99,11 @@ private fun PreviewScreen(
           )
           Page.LISTENING -> ListeningPage(previewListens, previewNow, previewDataDays)
           Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, scanBlocked = null, actions = noStationActions)
+          Page.USERS -> UsersPage(previewPeople, "radio.example.com", usersAction, previewNow, setOf("Asha"), noUserActions)
           Page.SETUP -> SetupPage(
             listOf("192.168.1.20"), 8000, onPortChange = {},
             tailnet = com.example.fmstreamer.web.TailnetStatus(state = "Running", dnsName = "fm-radio.example.ts.net", ip = "100.64.0.7", account = "owner@example.com"),
             tailnetAction = TailnetAction(), onSignIn = {}, onSignOut = {},
-            familyKey = "PREVIEW-not-a-real-key", publicAddress = "radio.example.com",
-            familyActions = FamilyLinkActions({}, {}, {}),
             log = listOf("2026-11-28T17:22:58 Shizuku engine connected", "2026-11-28T17:23:10 a listener connected"),
           )
         }
@@ -147,6 +155,17 @@ private fun ListeningPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allG
 @Preview(name = "Stations", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun StationsPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.STATIONS)
+
+@Preview(name = "Users", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun UsersPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.USERS)
+
+@Preview(name = "Users, details to send", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun UsersSendPreview() = PreviewScreen(
+  onAir, ShizukuStatus.ACTIVE, allGood, null, Page.USERS,
+  UsersAction(toSend = Credentials("Meera", "mango-river-lamp-42")),
+)
 
 @Preview(name = "Setup, dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable

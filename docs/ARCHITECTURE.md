@@ -188,7 +188,7 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `AppContainer.kt` | Manual dependency injection. Creates every long-lived object once; `App` (the `Application`) holds it; `context.appContainer` gets it anywhere. Also holds the shared `state` and `runLock`. |
+| `AppContainer.kt` | Manual dependency injection. Creates every long-lived object once; `App` (the `Application`) holds it; `context.appContainer` gets it anywhere. Also holds the shared `state` and `runLock`, and `users` (the people who may sign in). |
 | `Cancellation.kt` | `closeOnCancel(resource) { … }`: closes a socket or pipe the moment the coroutine is cancelled (see [threading](#threading-and-coroutine-rules)). |
 
 ### `radio/`: talking to the FM hardware
@@ -226,24 +226,25 @@ All Kotlin is under `app/src/main/kotlin/com/example/fmstreamer/`.
 
 | File | Role |
 |---|---|
-| `HttpServer.kt` | A minimal HTTP/1.0 server: one `ServerSocket` per address it is given (never all networks), one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased) and the sender's IP (`Request.client`, `Request.loopback`). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. `Response.Body` can carry extra headers (such as `Content-Range`, or a `Cache-Control` that replaces the default `no-cache`). No dependencies. |
+| `HttpServer.kt` | A minimal HTTP/1.0 server: one `ServerSocket` per address it is given (never all networks), one coroutine per connection, answers and closes. Parses the request line (method, path, query), the headers (names lower-cased), the sender's IP (`Request.client`, `Request.loopback`; `Request.clientAddress()` gives the proxy's forwarded address for loopback requests) and, for a POST, a body of up to 2 KB (`Content-Length`; `Request.form()` decodes it). The request head is capped at 64 lines and 16 KB and must arrive within 10 s, so one bad client can't fill memory or hold a connection. `Response.Body` can carry extra headers (such as `Content-Range`, or a `Cache-Control` that replaces the default `no-cache`). No dependencies. |
 | `WebApi.kt` | The routes (see [HTTP API](#http-api)) and the `/status` JSON. Answers Safari's `Range: bytes=0-1` check on `/stream` with just those bytes (`probe`), so it isn't counted as a listener. |
 | `AudioStream.kt` | Writes `LiveBuffer` frames to one listener until the format changes; counts listeners (`listeners` StateFlow: open stream connections, so a station change briefly counts a device twice while its old and new players overlap). `sample(n)`: the first n bytes of recent audio, for range checks. |
 | `DeviceName.kt` | `deviceName(userAgent)`: a short device name such as "Android · Chrome" or "iPhone · Safari" for the listening history. |
 | `WebAssets.kt` | Serves files from `assets/web/` with a MIME type; caches them; rejects `..`. |
 | `Artwork.kt` | Draws the page's pictures as PNG on the phone: the lock-screen artwork (the frequency on split-flap tiles, the station name under them) and the home-screen icon ("FM" on two tiles). PNG because iPhones show an SVG blurry on the lock screen. Keeps the last 12. |
 | `LocalAddresses.kt` | `wifiAddresses()`: the phone's IPv4 addresses on Wi-Fi (not mobile data, not a VPN), where the server listens and what the Setup page and notification show; `LOOPBACK` (127.0.0.1). `PhoneNetwork.wifiAddresses()` is the same as a flow that follows Wi-Fi changes. |
-| `FamilyGate.kt` | Keeps the page private on the internet: requests on 127.0.0.1 (from the in-app Tailscale node) need the family key. See [The family link](#the-family-link). |
+| `SignInGate.kt` | Keeps the page private on the internet: requests on 127.0.0.1 (from the in-app Tailscale node) need a signed-in phone. Handles `POST /login`, the `session` cookie and `SignInLimit` (wrong tries). See [Signing in](#signing-in). |
 | `TailscaleNode.kt` | Runs the app's own Tailscale node (the Go library from `tsbridge/`) while streaming runs; sends it the phone's network interfaces on every network change; publishes `status: StateFlow<TailnetStatus>` for the Setup page; `signIn()` and `signOut()`. See [Reaching the page from anywhere](#reaching-the-page-from-anywhere-tailscale). |
 
 ### `data/`: saved state
 
 | File | Role |
 |---|---|
-| `Settings.kt` | `port` (default 8000), `enabled`, `radioWanted`, `familyKey` (null until made; `newFamilyKey()`: 144 random bits) and `publicAddress` (the page's domain, for the family link). SharedPreferences `settings`. |
+| `Settings.kt` | `port` (default 8000), `enabled`, `radioWanted`, and `publicAddress` (the page's domain, for the sign-in details shared with each person). SharedPreferences `settings`. |
 | `Stations.kt` | The saved station list, custom names, learned RDS names, current station. SharedPreferences `stations`. Frequency helpers: `normalize`, `fromKhz`, `toKhz`. |
 | `EventLog.kt` | Appends to `files/watchdog.log` (trimmed to 500 lines when big); `recent` StateFlow (last 15) for the Recent events list on the app's Setup page. |
-| `ListenLog.kt` | The listening history: who listened (IP + device), when, for how long, which stations. `files/listens.jsonl`, last 30 days. See [Listening history](#listening-history). |
+| `Users.kt` | The people who may listen from the internet: names, password hashes (PBKDF2) and signed-in sessions, in `files/users.json`. `people` and `sessions` are `StateFlow`s. Also `suggestPassword()`. See [Signing in](#signing-in). |
+| `ListenLog.kt` | The listening history: who listened (IP + device, and the signed-in name from the internet), when, for how long, which stations. `files/listens.jsonl`, last 30 days. See [Listening history](#listening-history). |
 
 ### `ui/`: the app screen (Jetpack Compose)
 
@@ -259,10 +260,11 @@ pages and rotating.
 | File | Role |
 |---|---|
 | `MainActivity.kt` | Collects the state and shows the current page in `AppFrame`. Re-checks device setup on resume. |
-| `Pages.kt` | `Page` (Home, Listening, Stations, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the four pages. Pages switch instantly (no cross-fade, which kept two pages drawing on every frame). Home holds problems, the status leaf and the checks line. |
-| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery, addresses and a clock every 30 s while visible, the battery and addresses read on IO) and the actions (start/stop, port, station edits, scan). Its `stream` drops the capture's sound level (`rms`), which the screen never shows: it changes every few seconds and would recompose the whole screen. |
+| `Pages.kt` | `Page` (Home, Listening, Stations, Users, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the five pages. Pages switch instantly (no cross-fade, which kept two pages drawing on every frame). Home holds problems, the status leaf and the checks line. |
+| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery, addresses and a clock every 30 s while visible, the battery and addresses read on IO) and the actions (start/stop, port, station edits, scan, adding and removing people, new passwords; hashing runs off the main thread, and `usersAction` holds progress, errors and the details to send). Its `stream` drops the capture's sound level (`rms`), which the screen never shows: it changes every few seconds and would recompose the whole screen. |
 | `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. `DataUseSection` (Home, under the checks): sending now in kbps, mobile data today, Wi-Fi today, in the same three-fact style. |
-| `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (Wi-Fi URLs and the port field, always visible, with Save), `TailscaleSection` (account, tailnet address, Sign in / Sign out with a confirm), `FamilyLinkSection` (make, share, or replace the family link with a confirm; the domain field), `LogSection` (newest first). |
+| `UsersPage.kt` | The Users page, laid out like Stations. **Send to …** leads the page right after adding someone or a new password: link, username and the password (shown only then), Share and Done. **People:** one row per person (name; phone and when last seen, or "2 phones", or "Not signed in yet"; the saffron Listening tag while their stream from the internet is open). Tap a row to open it in place: each phone, Remove (asks first), Close, New password (a suggested password and Save, in the same place). The last row, **Add a person**, opens the form (username, password with a button for another suggestion); with nobody added the form is open. **Your domain** last. |
+| `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (Wi-Fi URLs and the port field, always visible, with Save), `TailscaleSection` (account, tailnet address, Sign in / Sign out with a confirm), `DomainField` (the page's domain; also used on the Users page), `LogSection` (newest first). |
 | `ListeningCard.kt` | `ListeningSection`: from the Sunday of the oldest kept day's week to this Saturday (5 or 6 weeks, so all 30 days show), each day shaded by minutes listened; tap a day to see its totals in the Home three-fact style (listened, mobile data, Wi-Fi; a dash where no data use was recorded) and its listens. Fixed to the last 30 days: no paging to other months, since the listen and data histories only keep 30 days. On a narrow phone the grid widens into the side margins so each day is a 48dp touch target; each day is one TalkBack stop. |
 | `StationsCard.kt` | The Stations page, in two regions. **Saved stations:** one row per station (frequency in the calendar numerals, name, and "Broadcasts X" when a custom name hides a different RDS name). Drag a row's handle to move it: the other rows step aside (each row's own height is measured, so taller rows still drop where they look), the page scrolls when the row is held near the top or bottom edge (`LocalPageViewport` from `Pages.kt`), and the new order is saved on release. Handles are locked while a station is open for editing. Screen readers get Move up / Move down actions on the handle. Tap a row to edit it in place: name field, a "Use the name it broadcasts" box (shown when the station sends an RDS name; ticked when it has no custom name, it locks the field to the RDS name, puts the keyboard away, and saving clears the custom name), Remove, Cancel, Save. **Add a station:** Scan for stations (when it can't run, the hint says why: radio off, or the radio needs attention) with Add / Add all for new finds, then a frequency field that checks 87.5–108.0 and already-saved stations. |
 | `ScreenPreviews.kt` | Compose previews with synthetic data: Home on air (light and dark, and at font scale 1.5), a problem state, stopped at font scale 1.3, and the Listening (also on a 360dp phone), Stations and Setup pages. Focus is kept out of the previews, since the renderer starts in keyboard mode and would draw a focus fill the phone never shows. The README's app images in `docs/images/app-*.png` come from these: `android preview render app --fqn=com.example.fmstreamer.ui.ScreenPreviewsKt.<Name>`, scaled to 672 px wide. |
@@ -275,7 +277,7 @@ pages and rotating.
 | File | Role |
 |---|---|
 | `index.html` | Page structure, styled as a railway departure board: top line ("Radio", the radio phone's network and battery), the frequency on split-flap tiles, station name, song, "No saved station here / Back to …", the dial, ⏮ ▶ ⏭, the station rows, "Sound not working?" link. |
-| `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. |
+| `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. One column on phones. On wide screens (at least 880 px wide and 560 px tall, such as a computer's browser or a tablet on its side), while listening, the station rows stand beside the player, which stays in place while the list scrolls; a phone on its side keeps one column. |
 | `app.js` | Player logic, polling, station changes, the dial wiring, the flaps (`setFlaps`: changed tiles flip once on a station change, not while dragging the dial, not with reduced motion), network and battery, Media Session (lock-screen controls and `/art.png` artwork, set only when the station or song changes). |
 | `dial.js` | `createDial(canvas, {onMove, onSettle})`: the canvas tuning dial. |
 | `fonts/` | Barlow and Barlow Condensed (WOFF2, SIL OFL 1.1: `docs/licenses/Barlow-OFL.txt` and `BarlowCondensed-OFL.txt`), served from the phone so the page looks right without internet. |
@@ -322,8 +324,9 @@ running. With a Shizuku version that starts itself on boot, no one has to touch 
 
 `ListenLog` turns audio connections into listens:
 
-- A **device** is the pair (IP address, device name from the User-Agent). Behind a proxy on the
-  phone itself (a loopback connection, such as Tailscale Serve), the IP is the last
+- A **device** is the pair (IP address, device name from the User-Agent), plus the signed-in
+  name for a listener from the internet. Behind a proxy on the phone itself (a loopback
+  connection, such as the in-app Tailscale node), the IP is the last
   `X-Forwarded-For` entry: the one the proxy added. Earlier entries come from the client.
 - The page opens a new `/stream` on every station change and reconnect, so a listen stays open
   while its device has at least one connection, and ends **60 s** after its last one closes.
@@ -395,7 +398,7 @@ because of `closeOnCancel`.
 |---|---|---|
 | GET | `/`, `/app.js`, … | Files from `assets/web/` |
 | GET | `/stream[?mark=N]` | Endless `audio/aac` (ADTS; AAC-LC on Wi-Fi, HE-AAC on mobile data). Turns the radio on if it was off. Ends when the phone switches between Wi-Fi and mobile data. A request with a bounded `Range` (`bytes=0-1`, which Safari sends before it plays) gets `206 Partial Content` with just those bytes of recent audio and isn't counted as a listener; before this, every iPhone counted twice and pulled the stream twice. With no audio yet (radio off) it's served as a normal stream. Each stream logs its open and close (`adb logcat -s WebApi`). |
-| GET | `/status` | JSON, below (from the internet, every route here but a few plain files needs the [family link](#the-family-link)) |
+| GET | `/status` | JSON, below (from the internet, every route here but a few plain files needs a [signed-in phone](#signing-in)) |
 | GET | `/art.png?f=91.9&size=512` | The lock-screen picture for a frequency (its name from the saved stations, or the broadcast name if it's playing). No `f`: the playing one. Only the playing or a saved frequency (else 404). `size` is 96, 180, 192, 256 or 512 (default 512). Cached for an hour by the browser (the page adds the name to the URL, so a rename shows). |
 | GET | `/icon.png?size=180` | The page's icon, "FM" on flaps. |
 | POST | `/tune?f=93.5` | Tune; `{"ok":true,"mark":N}` |
@@ -403,6 +406,7 @@ because of `closeOnCancel`.
 | POST | `/restart` | Stop and start the radio (the "Sound not working?" link uses it when audio isn't flowing) |
 | POST | `/radio/on` | `{"ok":true}` |
 | POST | `/radio/off` | `{"ok":true}` or `{"ok":false,"others":n}` |
+| POST | `/login` | From the internet only. Form body `name`, `password`. `200 {"ok":true}` with the `session` cookie, `401 {"ok":false}`, or `429 {"ok":false,"wait":<minutes>}`. See [Signing in](#signing-in) |
 
 `/status` example:
 
@@ -499,7 +503,7 @@ listener's browser ─► https://your.domain ─► nginx on a tailnet server �
 - **No Funnel.** An earlier build also opened a public Tailscale Funnel address. That setting is
   saved in the node's state and outlives the app, so the bridge clears it (`AllowFunnel`) each
   time the node starts.
-- **The family link** keeps strangers out; see below.
+- **Signing in** keeps strangers out; see below.
 - **Network changes:** Android stops native code listing network interfaces (since Android 11),
   so `TailscaleNode` sends them from Java on every change of the default network, as the
   official Tailscale app does. That needs `ACCESS_NETWORK_STATE`.
@@ -514,38 +518,55 @@ listener's browser ─► https://your.domain ─► nginx on a tailnet server �
 ---
 
 
-### The family link
+### Signing in
 
-The domain is public, so requests from the internet need the **family key** (`FamilyGate`, the
+The domain is public, so requests from the internet need a signed-in phone (`SignInGate`, the
 first check in `WebApi.route`). They are told apart by where they arrive: the in-app Tailscale
 node passes them to `127.0.0.1` (`Request.loopback`); the home Wi-Fi comes straight to the
-phone's Wi-Fi address and needs no key. Your own devices on the tailnet need it too.
+phone's Wi-Fi address and needs no sign-in. Your own devices on the tailnet need it too.
 
-1. The owner makes the key on the Setup page ("Make a family link"; 144 random bits) and shares
-   the link, `https://<domain>/?key=<key>`. The domain is typed in once on the same page.
-2. Opening the link: if the key matches, `303 See Other` to `/` with the cookie
-   `family=<key>; Max-Age=400 days; Path=/; HttpOnly; SameSite=Lax` (`Secure` when the proxy
-   says `X-Forwarded-Proto: https`). The key leaves the address bar. Each opened page sends the
-   cookie again, so it doesn't run out.
-3. After that the browser sends the cookie with every request, the audio included.
-4. Without it: `/` gets `private.html` ("This radio is private") and everything else
+1. The owner adds people on the **Users** page: a name and a password (the app suggests three
+   short words and two digits, such as `mango-river-lamp-42`, about 30 random bits; at least 8
+   characters). After adding, the app shows the details once, with **Share** (domain, username,
+   password). The password isn't kept anywhere to show again.
+2. Without a session: `/` and `/index.html` get `signin.html` (`401`, a form) and everything else
    `401 {"ok":false,"private":true}`. Only plain files are open: `/app.css`, `/app.js`,
-   `/dial.js`, `/manifest.json`, `/icon.png`, `/private.html`, `/fonts/…` (the private page and
-   the home-screen icon need them; the icon is fetched without cookies).
-5. **New link:** a new key replaces the old one. Old cookies are refused from the next request,
-   and an open stream from the internet ends at once (`WebApi.stream` watches for a change from
-   the key it was let in with, read right after the check, so a change while the stream starts
-   counts too). An open
-   page gets `401` from `/status` and reloads into the private page.
-6. With no key made yet, the page is closed to the internet.
+   `/dial.js`, `/manifest.json`, `/icon.png`, `/signin.html`, `/signin.js`, `/fonts/…` (the
+   sign-in page and the home-screen icon need them; the icon is fetched without cookies). The
+   form is served at `/` itself, not by a redirect, so it works inside an iPhone home-screen app.
+3. **Sign in:** `POST /login` with a form body `name=…&password=…` (never in the address, which
+   the proxy logs). The name is matched trimmed and ignoring capitals. Right: `200 {"ok":true}`
+   and the cookie `session=<token>; Max-Age=400 days; Path=/; HttpOnly; SameSite=Lax` (`Secure`
+   when the proxy says `X-Forwarded-Proto: https`); the page loads again as the radio. Wrong:
+   `401 {"ok":false}` after a 1 s pause, the same for an unknown name and a wrong password.
+4. After that the browser sends the cookie with every request, the audio included. Each opened
+   page sends the cookie again, so it doesn't run out, and notes when the phone was last seen
+   (saved at most once an hour).
+5. **New password** or **Remove** on the Users page ends all that person's sessions. Their
+   cookies are refused from the next request, and an open stream from the internet ends at once
+   (`WebApi.stream` watches `Users.sessions` for the session it was let in with). An open page
+   gets `401` from `/status` and reloads into the sign-in page.
+6. With nobody added, the page is closed to the internet.
 
-Keys are compared in constant time and never logged by the app. Every `family` cookie a browser
-sends is checked, so an old one beside the new doesn't lock it out.
+**Storage** (`Users`, `files/users.json`, written atomically):
+- Passwords: PBKDF2-HMAC-SHA256, 100,000 rounds, a random 16-byte salt per person. Hashing runs
+  one at a time on `Dispatchers.Default`, so guessers can't load every core. An unknown name is
+  hashed against a dummy salt, so it takes as long as a wrong password.
+- Sessions: a random 32-byte token in the cookie; only its SHA-256 is stored, so the file alone
+  signs no one in. At most 10 per person (the one unused longest goes). A session unused for
+  400 days is dropped.
+- Never logged: passwords, tokens, or the name typed in a failed sign-in. The event log notes
+  sign-ins (name and device), adding, removing and new passwords.
 
-Outside the phone, the key can still show up where the link was opened: the reverse proxy's
-access log (the first request carries `?key=`) and the browser's history. If either may have
-been seen by someone else, make a new link. Turning off the access log for this host in the
-proxy avoids the first.
+**Wrong tries** (`SignInLimit`, checked before any hashing; a try counts when it starts):
+- 5 tries in 15 minutes from one address pause sign-in from that address (`429 {"wait":<minutes>}`).
+  The address is the last `X-Forwarded-For` entry from the proxy. A right password clears it.
+- 50 tries in 15 minutes from all addresses together pause sign-in for everyone, against bots
+  that spread over many addresses. Trade-off: such a bot can stop new sign-ins for a while, but
+  phones already signed in keep listening.
+
+Every `session` cookie a browser sends is checked, so an old one beside a new one doesn't lock
+it out. The Listening history shows the signed-in name next to the device.
 
 ## Saved data
 
@@ -557,7 +578,8 @@ All in the app's private storage (`/data/data/com.grad1e.fmstreamer/`):
 | `shared_prefs/data_use.xml` | `day`, `mobile`, `wifi`: today's data use per network in bytes (saved every 30 s; starts again on a new day). `history`: JSON `{"yyyy-MM-dd": [mobile, wifi]}` for finished days, last 30 days |
 | `shared_prefs/stations.xml` | `list` (comma-separated frequencies, in display order), `labels` (JSON: custom names), `names` (JSON: learned RDS names), `current` |
 | `files/watchdog.log` | One line per event, with a timestamp |
-| `files/listens.jsonl` | Listening history, one JSON object per listen: `start`, `end` (epoch ms), `device`, `address`, `stations` |
+| `files/listens.jsonl` | Listening history, one JSON object per listen: `start`, `end` (epoch ms), `device`, `address`, `stations`, `user` (the signed-in name; null on the home Wi-Fi) |
+| `files/users.json` | People who may listen from the internet: `id`, `name`, `created`, `salt`, `hash`, `iterations` (the password hash; see [Signing in](#signing-in)), `sessions` (`id`: SHA-256 of the cookie's token, `created`, `lastSeen`, `device`) |
 | `files/tailscale/` | The Tailscale node's state (its key and login) and its log state |
 
 A station's display name is its custom label, else its learned RDS name, else none (the page

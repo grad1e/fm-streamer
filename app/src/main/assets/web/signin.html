@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Radio">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" href="/icon.png?size=96">
+<link rel="apple-touch-icon" href="/icon.png?size=180">
+<title>Radio</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body><main class="private">
+<header class="top"><span class="brand">Radio</span></header>
+<section class="now">
+  <div class="flaps" aria-hidden="true"><span class="flap">F</span><span class="flap">M</span></div>
+  <h1 class="station">Sign in to listen</h1>
+  <form class="signin" id="signin" method="post" action="/login">
+    <label for="name">Username</label>
+    <input id="name" name="name" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+    <button class="go" id="go" type="submit">Sign in</button>
+    <p class="hint" id="hint" role="status" aria-live="polite"></p>
+  </form>
+  <p class="song">Ask the person who set up the radio for your username and password.</p>
+</section>
+</main>
+<script src="/signin.js"></script>
+</body></html>

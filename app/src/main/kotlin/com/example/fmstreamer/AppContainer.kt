@@ -7,6 +7,7 @@ import com.example.fmstreamer.data.EventLog
 import com.example.fmstreamer.data.ListenLog
 import com.example.fmstreamer.data.Settings
 import com.example.fmstreamer.data.Stations
+import com.example.fmstreamer.data.Users
 import com.example.fmstreamer.radio.Antenna
 import com.example.fmstreamer.radio.EngineConnection
 import com.example.fmstreamer.radio.PhoneBattery
@@ -26,6 +27,7 @@ class AppContainer(context: Context) {
   val stations = Stations(context)
   val log = EventLog(context)
   val listens = ListenLog(context, log)
+  val users = Users(context, log)
   val antenna = Antenna(context)
   val battery = PhoneBattery(context)
   val network = PhoneNetwork(context)

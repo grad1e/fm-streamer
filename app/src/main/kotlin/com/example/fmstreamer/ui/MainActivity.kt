@@ -59,8 +59,9 @@ class MainActivity : ComponentActivity() {
     val dataDays by viewModel.dataDays.collectAsStateWithLifecycle()
     val tailnet by viewModel.tailnet.collectAsStateWithLifecycle()
     val tailnetAction by viewModel.tailnetAction.collectAsStateWithLifecycle()
-    val familyKey by viewModel.familyKey.collectAsStateWithLifecycle()
     val publicAddress by viewModel.publicAddress.collectAsStateWithLifecycle()
+    val people by viewModel.people.collectAsStateWithLifecycle()
+    val usersAction by viewModel.usersAction.collectAsStateWithLifecycle()
 
     // battery and notification settings change outside the app: re-check on every return
     var resumes by remember { mutableIntStateOf(0) }
@@ -86,10 +87,14 @@ class MainActivity : ComponentActivity() {
           },
           actions = stationActions,
         )
+        Page.USERS -> UsersPage(
+          people, publicAddress, usersAction, now,
+          listeningNow = listens.filter { it.end == null }.mapNotNullTo(HashSet()) { it.user },
+          actions = userActions,
+        )
         Page.SETUP -> SetupPage(
           addresses, port, viewModel::setPort,
           tailnet, tailnetAction, onSignIn = { viewModel.signIn(::openUrl) }, onSignOut = viewModel::signOut,
-          familyKey, publicAddress, familyActions,
           log,
         )
       }
@@ -113,13 +118,16 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  private val familyActions = FamilyLinkActions(
-    newKey = { viewModel.newFamilyKey() },
-    setAddress = { viewModel.setPublicAddress(it) },
-    share = { link ->
-      val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-      runCatching { startActivity(Intent.createChooser(send, "Share the family link")) }
+  private val userActions = UserActions(
+    add = { name, password -> viewModel.addUser(name, password) },
+    newPassword = { id, name, password -> viewModel.newPassword(id, name, password) },
+    remove = { viewModel.removeUser(it) },
+    share = { text ->
+      val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+      runCatching { startActivity(Intent.createChooser(send, "Send the sign-in details")) }
     },
+    doneSending = { viewModel.doneSending() },
+    setAddress = { viewModel.setPublicAddress(it) },
   )
 
   private fun openUrl(url: String) {

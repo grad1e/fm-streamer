@@ -104,7 +104,36 @@ body.playing .st small.playing{display:block}
 @keyframes r{to{transform:rotate(1turn)}}
 /* stations, the dial and previous/next only while listening */
 body:not(.listening) #stations,body:not(.listening) .dialwrap{display:none}
+
+/* Wide screens (a computer's browser tab, a tablet on its side): while listening, the board's
+   rows stand beside the player instead of under it, so every station is in view. The player
+   stays put while a long list scrolls. Phones, and phones on their side (too short for the
+   player beside anything), keep the single column. */
+@media (min-width:880px) and (min-height:560px){
+  body.listening main{
+    max-width:1040px;display:grid;align-items:start;
+    grid-template-columns:minmax(400px,460px) minmax(0,1fr);column-gap:clamp(40px,5vw,72px);
+    grid-template-areas:"top top" "now board" "now help";
+  }
+  body.listening .top{grid-area:top}
+  body.listening .now{grid-area:now;position:sticky;top:max(14px,env(safe-area-inset-top))}
+  body.listening .dialwrap{margin-inline:0;border:1px solid var(--rule);border-radius:8px}
+  body.listening .board{grid-area:board;margin-top:22px}
+  body.listening .help{grid-area:help;margin-top:16px;text-align:left}
+  body.listening .help .link{padding-left:2px}
+  body.listening .st{min-height:60px;padding-inline:10px}
+  body.listening h2{padding-inline:10px}
+  @media (hover:hover){body.listening .st:not(:disabled):hover{background:#181816}}
+}
 body:not(.listening) .step{visibility:hidden}
-/* the private page, for visitors from the internet without the family link */
+/* the sign-in page, for phones from the internet that aren't signed in */
 .private h1{margin-bottom:0}
 .private p{margin:10px auto 0;max-width:30ch}
+.signin{display:flex;flex-direction:column;gap:8px;max-width:340px;margin:24px auto 0;text-align:left}
+.signin label{font:600 15px/1.2 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-top:8px}
+.signin input{min-height:52px;padding:0 14px;border:2px solid var(--rule);border-radius:8px;background:var(--tile);color:var(--ink);font:500 20px/1 var(--text)}
+.signin input:focus{outline:none;border-color:var(--brand)}
+.go{margin-top:18px;min-height:56px;border:0;border-radius:8px;background:var(--brand);color:var(--brand-ink);font:700 22px/1 var(--cond);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+.go:active{transform:scale(.98)}
+.go:disabled{opacity:.55;cursor:default}
+.signin .hint{text-align:center;margin:6px 0 0;max-width:none}

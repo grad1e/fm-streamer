@@ -69,6 +69,7 @@ enum class Page(val label: String, val title: String, val icon: ImageVector) {
   HOME("Home", "FM Streamer", AppIcons.Home),
   LISTENING("Listening", "Listening", AppIcons.Calendar),
   STATIONS("Stations", "Stations", AppIcons.Radio),
+  USERS("Users", "Users", AppIcons.People),
   SETUP("Setup", "Setup", AppIcons.Tune),
 }
 
@@ -241,23 +242,12 @@ fun SetupPage(
   tailnetAction: TailnetAction,
   onSignIn: () -> Unit,
   onSignOut: () -> Unit,
-  familyKey: String?,
-  publicAddress: String,
-  familyActions: FamilyLinkActions,
   log: List<String>,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier) {
     AddressSection(addresses, port, onPortChange)
     TailscaleSection(tailnet, tailnetAction, onSignIn, onSignOut)
-    FamilyLinkSection(familyKey, publicAddress, familyActions.newKey, familyActions.setAddress, familyActions.share)
     LogSection(log)
   }
 }
-
-/** What the Family link section can do. */
-class FamilyLinkActions(
-  val newKey: () -> Unit,
-  val setAddress: (String) -> Unit,
-  val share: (String) -> Unit,
-)

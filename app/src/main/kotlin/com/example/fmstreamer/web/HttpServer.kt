@@ -16,18 +16,39 @@ import java.net.Socket
 import java.net.URLDecoder
 
 /**
- * A parsed request: the request line, the headers (names lower-cased) and who sent it. No body.
- * [client] is the sender's IP address; [loopback] is true when it came from this phone (such as a
- * proxy like Tailscale Serve running on it).
+ * A parsed request: the request line, the headers (names lower-cased), a POST's small body and who
+ * sent it. [client] is the sender's IP address; [loopback] is true when it came from this phone
+ * (such as the in-app Tailscale node).
  */
-data class Request(
+class Request(
   val method: String,
   val path: String,
   val query: Map<String, String>,
   val headers: Map<String, String> = emptyMap(),
   val client: String = "",
   val loopback: Boolean = false,
-)
+  /** A POST's body (at most [HttpServer.MAX_BODY_BYTES]); empty otherwise. */
+  val body: ByteArray = ByteArray(0),
+) {
+  /** The body as an HTML form (`a=1&b=2`, UTF-8). */
+  fun form(): Map<String, String> = decodeForm(String(body, Charsets.UTF_8))
+}
+
+/**
+ * The sender's IP. Requests from the internet come through the in-app Tailscale node on 127.0.0.1;
+ * for those, the address the reverse proxy forwards: the last X-Forwarded-For entry, the one the
+ * proxy added. Earlier entries come from the client and could say anything.
+ */
+fun Request.clientAddress(): String {
+  val direct = client.removePrefix("::ffff:")
+  val forwarded = headers["x-forwarded-for"]?.substringAfterLast(',')?.trim()?.takeIf { it.isNotEmpty() }
+  return if (forwarded != null && loopback) forwarded else direct
+}
+
+/** `a=1&b=x%20y` as a map; pairs without `=` are skipped. */
+fun decodeForm(text: String): Map<String, String> = text.split('&').filter { '=' in it }.associate {
+  URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
+}
 
 sealed interface Response {
   class Body(
@@ -122,8 +143,9 @@ class HttpServer(
 
   /**
    * Reads the request line and headers, at most [MAX_HEAD_BYTES] in all and [MAX_HEADERS] lines,
-   * within [READ_TIMEOUT_MS]: a client sending an endless line or trickling bytes is dropped
-   * instead of filling memory or holding a connection forever.
+   * then a POST's body of at most [MAX_BODY_BYTES], within [READ_TIMEOUT_MS]: a client sending an
+   * endless line, a big body or trickling bytes is dropped instead of filling memory or holding a
+   * connection forever.
    */
   private fun parse(socket: Socket): Request? {
     socket.soTimeout = READ_TIMEOUT_MS // reads only; the audio stream only writes
@@ -141,24 +163,28 @@ class HttpServer(
     }
     val requestLine = readLine() ?: return null
     val headers = mutableMapOf<String, String>()
-    repeat(MAX_HEADERS) {
+    for (i in 0 until MAX_HEADERS) {
       val line = readLine()
-      if (line.isNullOrEmpty()) return finish(requestLine, headers, socket)
+      if (line.isNullOrEmpty()) break
       val colon = line.indexOf(':')
       if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
     }
-    return finish(requestLine, headers, socket)
-  }
-
-  private fun finish(requestLine: String, headers: Map<String, String>, socket: Socket): Request {
     val parts = requestLine.split(" ")
+    val method = parts.getOrElse(0) { "GET" }
+    val length = headers["content-length"]?.toIntOrNull() ?: 0
+    if (length < 0 || length > MAX_BODY_BYTES) throw IOException("request body too large")
+    val body = if (method == "POST" && length > 0) ByteArray(length).also { buf ->
+      var read = 0
+      while (read < length) {
+        val n = input.read(buf, read, length - read)
+        if (n < 0) throw IOException("request body cut short")
+        read += n
+      }
+    } else ByteArray(0)
     val target = parts.getOrElse(1) { "/" }
-    val query = target.substringAfter('?', "").split('&').filter { '=' in it }.associate {
-      URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
-    }
     val client = socket.inetAddress?.hostAddress.orEmpty()
     val loopback = socket.inetAddress?.isLoopbackAddress == true
-    return Request(parts.getOrElse(0) { "GET" }, target.substringBefore('?'), query, headers, client, loopback)
+    return Request(method, target.substringBefore('?'), decodeForm(target.substringAfter('?', "")), headers, client, loopback, body)
   }
 
   private fun header(status: String, type: String, length: Int, extra: Map<String, String>) =
@@ -167,10 +193,12 @@ class HttpServer(
       (if (extra.keys.any { it.equals("Cache-Control", true) }) "" else "Cache-Control: no-cache\r\n") +
       "Connection: close\r\n\r\n").toByteArray()
 
-  private companion object {
-    const val TAG = "HttpServer"
-    const val MAX_HEADERS = 64
-    const val MAX_HEAD_BYTES = 16 * 1024
-    const val READ_TIMEOUT_MS = 10_000
+  companion object {
+    /** Enough for the sign-in form; nothing else sends a body. */
+    const val MAX_BODY_BYTES = 2048
+    private const val TAG = "HttpServer"
+    private const val MAX_HEADERS = 64
+    private const val MAX_HEAD_BYTES = 16 * 1024
+    private const val READ_TIMEOUT_MS = 10_000
   }
 }
