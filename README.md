@@ -22,9 +22,11 @@ own page.
   &nbsp;
   <img src="docs/images/app-problem.png" alt="Home with problems: a red band saying Shizuku isn't running, with an Open button, and Earphones unplugged; the tag says NO RADIO" width="200">
   &nbsp;
-  <img src="docs/images/app-listening.png" alt="The Listening page: a calendar of the last 30 days with each day shaded by how long the family listened, today's listening time and data use, and today's listens with device, IP address and stations" width="200">
+  <img src="docs/images/app-listening.png" alt="The Listening page: a calendar of the last 30 days with each day shaded by how long the family listened, today's listening time and data use, and today's listens with name, device, IP address and stations" width="200">
   &nbsp;
   <img src="docs/images/app-stations.png" alt="The Stations page: saved stations with drag handles, a Scan for stations button and a box to type a frequency" width="200">
+  &nbsp;
+  <img src="docs/images/app-users.png" alt="The Users page: three people with the phone they signed in on and when they last opened the page, a saffron Listening tag on the one listening now, an Add a person row and the domain field" width="200">
 </p>
 
 ## Features
@@ -38,8 +40,8 @@ own page.
   show lock-screen controls for any browser tab.
 - **Listen from anywhere, kept private.** The app runs its own [Tailscale](https://tailscale.com/)
   node, so the page can be reached outside home, even when the phone's Wi-Fi is down and it is on
-  mobile data. A **family link** keeps strangers out: you share it once, and you can replace it
-  at any time, which locks out the old one.
+  mobile data. Each person **signs in** with their own username and password, once on each phone.
+  You add and remove people on the app's Users page.
 - **Station list.** Scan for stations or add them by frequency, then rename them and drag to
   reorder them in the app. Station names and song titles come from RDS when the station sends
   them.
@@ -107,14 +109,15 @@ Shizuku versions that start on boot fix this.
 3. Point a reverse proxy on a server in your tailnet at the phone's tailnet address (port 80)
    to give the page its own domain. With nginx, set `proxy_buffering off`, or it holds back the
    live audio.
-4. On the **Setup** page, type in the domain and tap **Make a family link**. Share the link with
-   your family. Opening it once lets that browser in; it stays in as long as the page is opened
-   at least once every 400 days.
+4. On the app's **Users** page, type in the domain, then add a person. The app suggests an
+   easy password. Tap **Share** to send them the address, their username and the password.
+5. They open the address and sign in once. The phone stays signed in as long as the page is
+   opened at least once every 400 days.
 
-Requests from the internet without the family link get a short "This radio is private" page. On
-the home Wi-Fi, no link is needed. If the link may have leaked, tap **New link**: the old one
-stops working at once. The details are in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-family-link).
+From the internet, the page asks to sign in first. On the home Wi-Fi, nobody needs to sign in.
+**New password** or **Remove** on the Users page signs that person out of all their phones at
+once. Wrong passwords are limited: 5 wrong tries from one address pause sign-in there for
+15 minutes. The details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#signing-in).
 
 ## Building
 
@@ -153,7 +156,7 @@ The web page is plain HTML, CSS and JavaScript in `app/src/main/assets/web/`. Th
 Jetpack Compose.
 
 The full guide is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). It covers the two processes,
-the audio pipeline, every file, the HTTP API, the watchdog, Tailscale, the family link and the
+the audio pipeline, every file, the HTTP API, the watchdog, Tailscale, signing in and the
 phone-specific parts.
 
 ## Other phones

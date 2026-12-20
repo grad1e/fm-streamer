@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.fmstreamer.appContainer
 import com.example.fmstreamer.data.Listen
+import com.example.fmstreamer.data.Person
 import com.example.fmstreamer.data.Station
 import com.example.fmstreamer.radio.FoundStation
 import com.example.fmstreamer.radio.PhoneBattery
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -126,15 +128,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun stopStreaming() = StreamService.stop(getApplication())
   fun setPort(port: Int) = app.settings.setPort(port)
 
-  val familyKey: StateFlow<String?> = app.settings.familyKey
   val publicAddress: StateFlow<String> = app.settings.publicAddress
 
-  fun newFamilyKey() {
-    app.settings.newFamilyKey()
-    app.log.add("New family link made; the old one stopped working")
+  fun setPublicAddress(address: String) = app.settings.setPublicAddress(address)
+
+  /** The people who may listen from the internet. */
+  val people: StateFlow<List<Person>> = app.users.people
+
+  private val _usersAction = MutableStateFlow(UsersAction())
+  /** Adding someone or giving a new password: in progress, why it failed, or the details to send. */
+  val usersAction: StateFlow<UsersAction> = _usersAction.asStateFlow()
+
+  fun addUser(name: String, password: String) = usersAction { app.users.add(name, password) ?: Credentials(name.trim(), password) }
+
+  fun newPassword(id: String, name: String, password: String) = usersAction { app.users.setPassword(id, password) ?: Credentials(name, password) }
+
+  /** Removing writes the people file, so off the main thread. */
+  fun removeUser(id: String) {
+    viewModelScope.launch(Dispatchers.IO) { app.users.remove(id) }
   }
 
-  fun setPublicAddress(address: String) = app.settings.setPublicAddress(address)
+  /** The details were sent (or not needed): forget the password shown. */
+  fun doneSending() = _usersAction.update { it.copy(toSend = null) }
+
+  /** [block] returns why it failed (a String) or the details to send. Hashing and saving run off the main thread. */
+  private fun usersAction(block: suspend () -> Any) {
+    if (_usersAction.value.busy) return
+    _usersAction.update { it.copy(busy = true, error = null) }
+    viewModelScope.launch {
+      val result = withContext(Dispatchers.IO) { block() }
+      _usersAction.value = when (result) {
+        is Credentials -> UsersAction(toSend = result)
+        else -> _usersAction.value.copy(busy = false, error = result.toString())
+      }
+    }
+  }
 
   fun allowShizuku() = app.engine.requestPermission()
   fun retryShizuku() { app.engine.bindIfNeeded() }

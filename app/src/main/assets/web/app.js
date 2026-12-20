@@ -317,7 +317,7 @@ function artFor(s) {
 async function refresh() {
   try {
     const r = await fetch('/status', { cache: 'no-store' });
-    // the family link was replaced: load the page again, which then says the radio is private
+    // signed out (removed, or a new password): load the page again, which then asks to sign in
     if (r.status === 401) { location.reload(); return; }
     status = await r.json();
     render();

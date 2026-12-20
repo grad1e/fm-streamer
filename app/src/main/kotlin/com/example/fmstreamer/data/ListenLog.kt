@@ -22,13 +22,15 @@ data class Listen(
   val address: String,
   /** Stations heard, in order. */
   val stations: List<String>,
+  /** The person signed in, for a listener from the internet; null on the home Wi-Fi. */
+  val user: String? = null,
 )
 
 /**
  * Who listened, when, for how long and to what: a text file (one JSON object per line) that
  * survives restarts, keeping the last [KEEP_DAYS] days.
  *
- * A device is the pair (IP address, User-Agent). The page opens a new audio connection on every
+ * A device is the pair (IP address, User-Agent), plus the person signed in on it. The page opens a new audio connection on every
  * station change and reconnect, so a listen only ends once its device has had no connection for
  * [GRACE_MS]; [closeIdle] has to be called regularly for that.
  *
@@ -41,7 +43,7 @@ class ListenLog(context: Context, private val log: EventLog) {
   /** The station on air: [f] identifies it, [label] is how the history shows it. */
   private data class OnAir(val f: String, val label: String)
 
-  private class Open(val start: Long, val device: String, val address: String) {
+  private class Open(val start: Long, val device: String, val address: String, val user: String?) {
     val stations = mutableListOf<String>()
     var lastF: String? = null
     var players = 0
@@ -69,9 +71,9 @@ class ListenLog(context: Context, private val log: EventLog) {
   val all: StateFlow<List<Listen>> = _all.asStateFlow()
 
   /** A player connected. Returns the key to pass to [disconnected]. */
-  @Synchronized fun connected(address: String, device: String): String {
-    val key = "$address|$device"
-    val listen = open.getOrPut(key) { Open(System.currentTimeMillis(), device, address) }
+  @Synchronized fun connected(address: String, device: String, user: String? = null): String {
+    val key = "$address|$device|${user.orEmpty()}"
+    val listen = open.getOrPut(key) { Open(System.currentTimeMillis(), device, address, user) }
     if (listen.players == 0) station?.let(listen::heard) // back within the grace period: catch up
     listen.players++
     publish()
@@ -113,7 +115,7 @@ class ListenLog(context: Context, private val log: EventLog) {
     val ended = done.mapNotNull { (key, o) ->
       open.remove(key)
       val end = if (o.players == 0) o.lastDrop else now
-      Listen(o.start, end, o.device, o.address, o.stations.toList()).takeIf { end - o.start >= MIN_MS }
+      Listen(o.start, end, o.device, o.address, o.stations.toList(), o.user).takeIf { end - o.start >= MIN_MS }
     }
     val cutoff = now - KEEP_DAYS * DAY_MS
     val rewrite = compact || finished.any { it.start < cutoff }
@@ -149,7 +151,7 @@ class ListenLog(context: Context, private val log: EventLog) {
   }
 
   private fun publish() {
-    val now = open.values.reversed().map { Listen(it.start, null, it.device, it.address, it.stations.toList()) }
+    val now = open.values.reversed().map { Listen(it.start, null, it.device, it.address, it.stations.toList(), it.user) }
     _all.value = now + finished
   }
 
@@ -165,7 +167,7 @@ class ListenLog(context: Context, private val log: EventLog) {
 
   private fun toJson(l: Listen) = JSONObject()
     .put("start", l.start).put("end", l.end).put("device", l.device).put("address", l.address)
-    .put("stations", JSONArray(l.stations)).toString()
+    .put("stations", JSONArray(l.stations)).put("user", l.user ?: JSONObject.NULL).toString()
 
   private fun fromJson(j: JSONObject): Listen {
     val stations = j.optJSONArray("stations") ?: JSONArray()
@@ -176,6 +178,7 @@ class ListenLog(context: Context, private val log: EventLog) {
       address = j.optString("address"),
       // older entries named unsaved stations "91.9 FM"; show them like new ones
       stations = List(stations.length()) { stations.getString(it).replace(OLD_UNIT, "$1 MHz") },
+      user = if (j.isNull("user")) null else j.optString("user").ifEmpty { null },
     )
   }
 

@@ -260,7 +260,7 @@ private fun ListenRow(l: Listen, now: Long) {
         Text(durationShort(l.lengthMs(now)), style = MaterialTheme.typography.titleSmall)
       }
     }
-    Hint("${l.device} · ${l.address}")
+    Hint(listOfNotNull(l.user, l.device, l.address).joinToString(" · "))
     if (l.stations.isNotEmpty()) Hint(l.stations.joinToString(" → "))
   }
 }
