@@ -22,11 +22,12 @@ are Unisoc-specific (see [Device-specific parts](#device-specific-parts)).
 7. [The web page and its HTTP API](#the-web-page-and-its-http-api)
 8. [The watchdog](#the-watchdog)
 9. [Reaching the page from anywhere (Tailscale)](#reaching-the-page-from-anywhere-tailscale)
-10. [Saved data](#saved-data)
-11. [Threading and coroutine rules](#threading-and-coroutine-rules)
-12. [Device-specific parts](#device-specific-parts)
-13. [Build, install, debug](#build-install-debug)
-14. [Gotchas](#gotchas-learned-the-hard-way)
+10. [The listener app](#the-listener-app)
+11. [Saved data](#saved-data)
+12. [Threading and coroutine rules](#threading-and-coroutine-rules)
+13. [Device-specific parts](#device-specific-parts)
+14. [Build, install, debug](#build-install-debug)
+15. [Gotchas](#gotchas-learned-the-hard-way)
 
 ---
 
@@ -570,6 +571,45 @@ phone's Wi-Fi address and needs no sign-in. Your own devices on the tailnet need
 
 Every `session` cookie a browser sends is checked, so an old one beside a new one doesn't lock
 it out. The Listening history shows the signed-in name next to the device.
+
+## The listener app
+
+`listener/` is a separate app for **listening**, for Android and iPhone. A browser tab in the
+background gets cut off by the phone after 20 or 30 minutes; an app with a media service (Android)
+or background audio (iOS) does not. It is its own Gradle project (Kotlin Multiplatform with
+Compose Multiplatform); see [listener/README.md](../listener/README.md) for building it.
+
+It uses the same HTTP API as the web page, so the radio needs nothing new:
+
+- **Setting up:** the person types the radio's address. The app tries `GET /status`. A 200 means
+  the home Wi-Fi (no sign-in); a 401 means it asks for a username and password and POSTs
+  `/login`. It keeps the `session` cookie and sends it by hand with every request, the stream and
+  the lock-screen picture. A fresh `Set-Cookie` on any answer replaces it. A 401 later (the person
+  was removed, or the session ran out) goes back to the sign-in step.
+- **While open or playing** it polls `/status` every 5 s, like the page.
+- **The screen** is laid out like a media app, not a web page: a fixed top bar (with the radio
+  phone's network and battery), a fixed player at the bottom (dial, previous, play/stop, next)
+  and a scrolling station list between them. It looks the same playing or stopped. Radio
+  problems (can't reach it, needs attention, earphones out) show as a red strip under the top
+  bar; short news ("Turning the radio off…") shows above the player for a few seconds. On
+  Android, Back on the sign-in step goes back to the address step.
+- **Play, Stop, stations, the dial** work as on the page: Play POSTs `/radio/on` first if the
+  radio is off; Stop stops here and POSTs `/radio/off`; a station change POSTs `/tune` (or
+  `/next`, `/prev`) and reopens `/stream?mark=N`. Unlike the page there is only one player, so
+  there is a short gap at a station change.
+- **The players** (Media3 ExoPlayer in a `MediaSessionService` on Android, AVPlayer on iOS):
+  - hold the Wi-Fi and CPU awake while playing (Android: `WAKE_MODE_NETWORK`);
+  - show the station, song and `/art.png` on the lock screen, with play, pause, next and
+    previous; next and previous POST `/next` and `/prev`;
+  - treat pause as stop (the stream is closed, so the radio counts one listener less), and open
+    the stream fresh on play, so old buffered audio never plays;
+  - reconnect to plain `/stream` 2 s after an error or the stream ending (the radio phone ends a
+    stream when it switches between Wi-Fi and mobile data); iOS also after 12 s with no sound,
+    and after a phone call.
+- **Its User-Agent** starts with "FM Listener app", which `DeviceName.kt` shows as "App" on the
+  Users and Listening pages ("iPhone · App", "Android 16 · Pixel 9 · App").
+
+---
 
 ## Saved data
 

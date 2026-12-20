@@ -4,6 +4,8 @@ package com.example.fmstreamer.web
  * A short, readable name for a listener's device from its User-Agent header, such as
  * "Android · Chrome", "Android 14 · moto g04s · Firefox", "iPhone · Safari" or "Windows · Edge".
  *
+ * The listener app (in `listener/`) says "FM Listener app", shown as "App": "iPhone · App".
+ *
  * Chrome on Android hides the phone model and Android version (it always sends "Android 10; K"),
  * so those only show for browsers that still send them.
  */
@@ -26,6 +28,7 @@ fun deviceName(userAgent: String?): String {
     else -> null
   }
   val browser = when {
+    "FM Listener app" in ua -> "App"
     "Edg" in ua -> "Edge"
     "SamsungBrowser" in ua -> "Samsung Internet"
     "OPR/" in ua || "Opera" in ua -> "Opera"

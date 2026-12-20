@@ -55,3 +55,9 @@ experiments/*.wav
 # built by tsbridge/build.sh (about 8 MB)
 app/libs/tsbridge.aar
 experiments/fm-recordings/
+
+# --- Listener app (listener/) ---------------------------------------------------
+# The Xcode project is generated from listener/iosApp/project.yml by xcodegen.
+listener/iosApp/FMListener.xcodeproj/
+xcuserdata/
+*.xcuserstate
