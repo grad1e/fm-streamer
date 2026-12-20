@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,8 +32,9 @@ import androidx.compose.ui.unit.dp
 
 /** The frequency on split-flap tiles, like "91.9". Each tile flips when its digit changes. */
 @Composable
-fun Flaps(frequency: String?, tileHeight: Dp, modifier: Modifier = Modifier) {
-  val text = frequency ?: "--.-"
+fun Flaps(frequency: String?, tileHeight: Dp, modifier: Modifier = Modifier, ink: Color = Board.ink) {
+  // No frequency yet: blank tiles, not dashes.
+  val text = frequency ?: "##.#"
   Row(
     modifier.semantics { contentDescription = frequency?.let { "$it megahertz" } ?: "No station" },
     horizontalArrangement = Arrangement.spacedBy(tileHeight * 0.06f),
@@ -43,9 +45,9 @@ fun Flaps(frequency: String?, tileHeight: Dp, modifier: Modifier = Modifier) {
       when (ch) {
         ' ' -> Box(Modifier.width(0.dp))
         '.' -> Box(Modifier.size(tileHeight * 0.18f, tileHeight), contentAlignment = Alignment.BottomCenter) {
-          Text(".", style = cond((tileHeight.value * 0.8f).toInt(), FontWeight.SemiBold, 0f))
+          Text(".", style = cond((tileHeight.value * 0.8f).toInt(), FontWeight.SemiBold, 0f, ink))
         }
-        else -> Flap(ch, tileHeight)
+        else -> Flap(ch, tileHeight, ink)
       }
     }
   }
@@ -54,7 +56,7 @@ fun Flaps(frequency: String?, tileHeight: Dp, modifier: Modifier = Modifier) {
 private val flipEasing = CubicBezierEasing(0.2f, 0.7f, 0.3f, 1f)
 
 @Composable
-private fun Flap(ch: Char, height: Dp) {
+private fun Flap(ch: Char, height: Dp, ink: Color) {
   val turn = remember { Animatable(0f) }
   var shown by remember { mutableStateOf(ch) }
   LaunchedEffect(ch) {
@@ -79,6 +81,6 @@ private fun Flap(ch: Char, height: Dp) {
       },
     contentAlignment = Alignment.Center,
   ) {
-    Text(shown.toString(), style = cond((height.value * 0.8f).toInt(), FontWeight.SemiBold, 0f))
+    if (shown != '#') Text(shown.toString(), style = cond((height.value * 0.8f).toInt(), FontWeight.SemiBold, 0f, ink))
   }
 }

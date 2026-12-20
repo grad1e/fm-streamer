@@ -587,6 +587,12 @@ It uses the same HTTP API as the web page, so the radio needs nothing new:
   the lock-screen picture. A fresh `Set-Cookie` on any answer replaces it. A 401 later (the person
   was removed, or the session ran out) goes back to the sign-in step.
 - **While open or playing** it polls `/status` every 5 s, like the page.
+- **The screen** is laid out like a media app, not a web page: a fixed top bar (with the radio
+  phone's network and battery), a fixed player at the bottom (dial, previous, play/stop, next)
+  and a scrolling station list between them. It looks the same playing or stopped. Radio
+  problems (can't reach it, needs attention, earphones out) show as a red strip under the top
+  bar; short news ("Turning the radio off…") shows above the player for a few seconds. On
+  Android, Back on the sign-in step goes back to the address step.
 - **Play, Stop, stations, the dial** work as on the page: Play POSTs `/radio/on` first if the
   radio is off; Stop stops here and POSTs `/radio/off`; a station change POSTs `/tune` (or
   `/next`, `/prev`) and reopens `/stream?mark=N`. Unlike the page there is only one player, so

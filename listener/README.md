@@ -4,15 +4,17 @@ An app for listening to the FM Streamer radio, for Android and iPhone. It does w
 does, but keeps playing in the background: a browser tab gets cut off by the phone after 20 or
 30 minutes, and the app doesn't.
 
-- **Same look as the web page:** the departure board, split-flap frequency, tuning dial, big
-  play button and station list.
+- **Same look as the web page, built like a phone app:** the departure board's split-flap
+  frequency, tuning dial and station list. The top bar and the player (dial and buttons) stay
+  in place; only the station list scrolls. When the big frequency scrolls away, the top bar
+  shows it small.
 - **Plays in the background.** On Android, a media service with the playing notification. On an
   iPhone, background audio. Both have lock-screen controls: play, pause, next and previous
   station.
 - **Reconnects by itself** when the stream drops, for example when the radio phone switches
   between Wi-Fi and mobile data.
 - **Fits the screen:**
-  - phone: one column;
+  - phone: top bar, then the frequency and stations, then the player at the bottom;
   - tablet, unfolded foldable or landscape: the player beside the station list;
   - foldable half-folded like a small laptop: the frequency and station on the upright half,
     and the dial, buttons and stations on the flat half.

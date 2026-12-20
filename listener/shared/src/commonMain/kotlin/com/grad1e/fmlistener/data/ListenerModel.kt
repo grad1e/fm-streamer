@@ -139,6 +139,13 @@ class ListenerModel(
     _screen.value = Screen.Setup
   }
 
+  /** System Back. On the sign-in step it goes back to the address; returns false to let the app close. */
+  fun back(): Boolean {
+    if (_screen.value != Screen.Setup || _setup.value.step != SetupStep.SignIn) return false
+    changeRadio()
+    return true
+  }
+
   private fun setError(message: String) {
     _setup.value = _setup.value.copy(busy = false, error = message)
   }

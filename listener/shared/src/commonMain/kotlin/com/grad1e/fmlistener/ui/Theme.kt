@@ -30,6 +30,7 @@ object Board {
   val brandInk = Color(0xFF141005)
   val brandSoft = Color(0xFF2B2210)
   val bad = Color(0xFFFF6B5E)
+  val badSoft = Color(0xFF4A1A15)
 }
 
 /** Barlow Condensed, the board's lettering. */

@@ -125,6 +125,7 @@ fun Dial(
     drawRect(Brush.horizontalGradient(listOf(Board.strip, Color.Transparent), 0f, fade), size = Size(fade, size.height))
     drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Board.strip), size.width - fade, size.width), Offset(size.width - fade, 0f), Size(fade, size.height))
     // the needle
-    drawRect(Board.ink, Offset(mid - 1.5.dp.toPx(), 2.dp.toPx()), Size(3.dp.toPx(), size.height - 4.dp.toPx()))
+    // The needle stops above the MHz labels so it never covers one.
+    drawRect(Board.ink, Offset(mid - 1.5.dp.toPx(), 2.dp.toPx()), Size(3.dp.toPx(), 48.dp.toPx()))
   }
 }
