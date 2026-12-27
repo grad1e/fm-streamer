@@ -47,6 +47,12 @@ class FmEngine() : IFmEngine.Stub() {
   @Volatile private var ps = ""
   @Volatile private var rt = ""
   @Volatile private var capturing = false
+  /** Records silence while [scan] visits other stations, so listeners don't hear bits of them. */
+  @Volatile private var hushed = false
+  /** Strength of the tuned station in dBm, kept by [watchSignal]; null until it is measured. */
+  @Volatile private var signal: Int? = null
+  /** Keeps [khz] and [signal] about the same station; never held during a radio call. */
+  private val signalLock = Any()
   private var captureThread: Thread? = null
   @Volatile private var pcmOut: OutputStream? = null
   @Volatile private var bytes = 0L
@@ -56,11 +62,12 @@ class FmEngine() : IFmEngine.Stub() {
 
   override fun start(khz: Int): Boolean = synchronized(lock) {
     try {
-      val t = tuner ?: openTuner() ?: return false
-      tuner = t
-      if (khz != this.khz) { ps = ""; rt = "" }
+      // watched from the moment it opens: a retry after a failure further down reuses this tuner
+      val t = tuner ?: (openTuner() ?: return false).also { tuner = it; watchSignal(it) }
+      val moved = khz != this.khz
+      if (moved) { ps = ""; rt = "" }
       t.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, khz))
-      this.khz = khz
+      setStation(khz, moved)
       if (!pathOn) {
         setFmAudioPath(true)
         audioManager.setParameters("FM_mute=0")
@@ -88,6 +95,7 @@ class FmEngine() : IFmEngine.Stub() {
     }
     runCatching { tuner?.close() }
     tuner = null
+    signal = null
     Log.i(TAG, "stopped")
     Unit
   }
@@ -95,9 +103,9 @@ class FmEngine() : IFmEngine.Stub() {
   override fun tune(khz: Int): Boolean = synchronized(lock) {
     val t = tuner ?: return false
     return try {
-      ps = ""; rt = ""
+      ps = ""; rt = ""; signal = null
       t.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, khz))
-      this.khz = khz
+      setStation(khz, moved = true)
       true
     } catch (e: Throwable) {
       Log.e(TAG, "tune failed", e)
@@ -112,6 +120,7 @@ class FmEngine() : IFmEngine.Stub() {
     .put("rt", rt.trim())
     .put("bytes", bytes)
     .put("rms", rms)
+    .putOpt("signal", signal)
     .toString()
 
   override fun audio(): ParcelFileDescriptor {
@@ -125,8 +134,10 @@ class FmEngine() : IFmEngine.Stub() {
   override fun scan(): String {
     val t = synchronized(lock) { tuner } ?: return "[]"
     val found = sortedMapOf<Int, JSONObject>()
+    val back = khz // the callback changes khz while the scan moves around
+    hushed = true
     try {
-      val list = t.getDynamicProgramList(null) ?: return "[]"
+      val list = checkNotNull(t.getDynamicProgramList(null)) { "no station list" }
       val done = CountDownLatch(1)
       list.addOnCompleteListener { done.countDown() }
       done.await(4, TimeUnit.SECONDS)
@@ -136,17 +147,27 @@ class FmEngine() : IFmEngine.Stub() {
         found[k] = JSONObject()
           .put("khz", k)
           .put("ps", info.metadata?.getString(RadioMetadata.METADATA_KEY_RDS_PS)?.trim().orEmpty())
-          .put("signal", runCatching { info.signalStrength }.getOrDefault(0))
       }
       list.close()
+      // the list gives every station the same strength, so visit each one and measure it
+      // (not for too long: every other radio command waits until the scan ends)
+      val until = System.currentTimeMillis() + SCAN_MEASURE_MS
+      for ((k, station) in found) {
+        if (System.currentTimeMillis() >= until) break
+        t.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, k))
+        Thread.sleep(SIGNAL_SETTLE_MS)
+        station.putOpt("signal", signalDbm(t) ?: if (System.currentTimeMillis() < until) signalDbm(t) else null)
+      }
+      t.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, back))
+      Thread.sleep(SIGNAL_SETTLE_MS) // so the callbacks of the visited stations are over
     } catch (e: Throwable) {
       Log.e(TAG, "scan failed", e)
     }
     Log.i(TAG, "scan found ${found.size} stations")
     // the HAL mutes the chip for its sweep and leaves it muted; a fresh session brings the sound back
     // (the audio pipe to the app stays open, so listeners only hear a short gap)
-    val back = khz
     synchronized(lock) { if (tuner === t) { stop(); start(back) } }
+    hushed = false
     return JSONArray(found.values).toString()
   }
 
@@ -160,6 +181,43 @@ class FmEngine() : IFmEngine.Stub() {
   }
 
   // ---- internals --------------------------------------------------------------
+
+  /**
+   * How strongly the tuned station is received, in dBm (about -60 is strong, below about -90 is
+   * noise); null if the radio doesn't say. Unisoc's driver answers the vendor parameter "rssi" with
+   * the number without its minus sign; the standard signalStrength is always 0 on it. Slow: about
+   * half a second, and now and then it hangs for 4 s and fails, so [status] never waits for it.
+   */
+  private fun signalDbm(t: RadioTuner): Int? =
+    runCatching { t.getParameters(listOf("rssi"))["rssi"]?.toInt() }.getOrNull()?.takeIf { it in 20..130 }?.let { -it }
+
+  /** The tuner is now on [khz]; if that is another station, a reading of the old one no longer counts. */
+  private fun setStation(khz: Int, moved: Boolean) = synchronized(signalLock) {
+    this.khz = khz
+    if (moved) signal = null
+  }
+
+  /** Keeps [signal] current while [t] is the open tuner: soon after a station change, then now and then. */
+  private fun watchSignal(t: RadioTuner) {
+    thread(name = "fm-signal", isDaemon = true) {
+      var measured = 0
+      var next = 0L
+      var failures = 0
+      while (tuner === t) {
+        Thread.sleep(1_000)
+        val k = khz
+        if (hushed || (k == measured && System.currentTimeMillis() < next)) continue
+        val dbm = signalDbm(t)
+        failures = if (dbm == null) failures + 1 else 0
+        synchronized(signalLock) {
+          // drop the reading if the station changed meanwhile; one failure keeps the last value
+          if (tuner === t && khz == k && (dbm != null || failures >= SIGNAL_FAILURES)) signal = dbm
+        }
+        measured = k
+        next = System.currentTimeMillis() + if (dbm == null) 3_000 else SIGNAL_EVERY_MS
+      }
+    }
+  }
 
   private fun openTuner(): RadioTuner? {
     val rm = RadioManager(ctx)
@@ -223,6 +281,7 @@ class FmEngine() : IFmEngine.Stub() {
           val r = rec.read(buf, 0, buf.size)
           if (r <= 0) { Log.w(TAG, "read $r"); Thread.sleep(50); continue }
           bytes += r
+          if (hushed) buf.fill(0, 0, r)
           var i = 0
           while (i + 1 < r) {
             val s = ((buf[i].toInt() and 0xff) or (buf[i + 1].toInt() shl 8)).toShort().toInt()
@@ -255,6 +314,14 @@ class FmEngine() : IFmEngine.Stub() {
   companion object {
     const val TAG = "FmEngine"
     const val RATE = 44100
+    /** Wait after a tune before measuring the new station. */
+    private const val SIGNAL_SETTLE_MS = 150L
+    /** Rare, because a station change has to wait while a reading runs. */
+    private const val SIGNAL_EVERY_MS = 15_000L
+    /** After this many failed readings in a row the last value is too old to show. */
+    private const val SIGNAL_FAILURES = 3
+    /** A scan starts no new measurement after this long; stations not reached get no signal. */
+    private const val SCAN_MEASURE_MS = 4_000L
     /** MediaRecorder.AudioSource.RADIO_TUNER (hidden). */
     const val AUDIO_SOURCE_FM_TUNER = 1998
     /** AUDIO_DEVICE_OUT_FM. */

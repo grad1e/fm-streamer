@@ -45,13 +45,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val app = application.appContainer
 
   /**
-   * The streaming state without the capture's sound level, which the screen never shows and which
-   * changes every few seconds: keeping it would recompose the whole screen each time.
+   * The streaming state without the sound level and signal strength, which the screen never shows and which
+   * change every few seconds: keeping it would recompose the whole screen each time.
    */
   val stream: StateFlow<StreamState> = app.state
-    .map { it.copy(radio = it.radio.copy(rms = 0.0)) }
+    .map { it.copy(radio = it.radio.copy(rms = 0.0, signalDbm = null)) }
     .distinctUntilChanged()
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.state.value.let { it.copy(radio = it.radio.copy(rms = 0.0)) })
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.state.value.let { it.copy(radio = it.radio.copy(rms = 0.0, signalDbm = null)) })
   val stations: StateFlow<List<Station>> = app.stations.all
   val log: StateFlow<List<String>> = app.log.recent
   val listens: StateFlow<List<Listen>> = app.listens.all

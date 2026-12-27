@@ -44,6 +44,8 @@ data class Details(
   val broadcastName: String? = null,
   /** Sound level in dB; 0 is the loudest possible. */
   val levelDb: Int? = null,
+  /** How strongly the radio phone receives the station, in dBm; null if it doesn't say. */
+  val signalDbm: Int? = null,
   val codec: String? = null,
   val kbps: Int? = null,
   val sampleRate: Int? = null,

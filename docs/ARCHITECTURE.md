@@ -95,9 +95,9 @@ The processes talk through an AIDL interface:
 | `start(khz)` | Opens the tuner (if needed), tunes, switches on the FM audio path, starts recording |
 | `stop()` | Stops recording, switches off the audio path, closes the tuner |
 | `tune(khz)` | Changes station on an open tuner |
-| `status()` | JSON `{on, khz, ps, rt, bytes, rms}`: RDS name (`ps`), RDS text (`rt`), sound level (`rms`) |
+| `status()` | JSON `{on, khz, ps, rt, bytes, rms, signal}`: RDS name (`ps`), RDS text (`rt`), sound level (`rms`), signal strength in dBm (`signal`, left out if the radio doesn't say) |
 | `audio()` | Returns the read end of a new pipe that carries live PCM; replaces any older pipe |
-| `scan()` | Lists the stations the tuner can receive: JSON `[{khz, ps, signal}]` |
+| `scan()` | Lists the stations the tuner can receive, and visits each to measure its strength: JSON `[{khz, ps, signal}]` |
 | `forceStop(pkg)` | Runs `am force-stop` (used on the stock FM app) |
 | `destroy()` | Shizuku's fixed transaction code for unbinding; stops and exits |
 
@@ -262,12 +262,12 @@ pages and rotating.
 |---|---|
 | `MainActivity.kt` | Collects the state and shows the current page in `AppFrame`. Re-checks device setup on resume. |
 | `Pages.kt` | `Page` (Home, Listening, Stations, Users, Setup), `AppFrame` (top bar with the page name and date, the page, Material bottom navigation bar; Back returns Home; a red badge on Home while a check fails, a saffron one on Listening while someone listens; each page keeps its scroll), and the five pages. Pages switch instantly (no cross-fade, which kept two pages drawing on every frame). Home holds problems, the status leaf and the checks line. |
-| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery, addresses and a clock every 30 s while visible, the battery and addresses read on IO) and the actions (start/stop, port, station edits, scan, adding and removing people, new passwords; hashing runs off the main thread, and `usersAction` holds progress, errors and the details to send). Its `stream` drops the capture's sound level (`rms`), which the screen never shows: it changes every few seconds and would recompose the whole screen. |
+| `MainViewModel.kt` | Exposes the state flows to the UI (Shizuku status every 2 s, battery, addresses and a clock every 30 s while visible, the battery and addresses read on IO) and the actions (start/stop, port, station edits, scan, adding and removing people, new passwords; hashing runs off the main thread, and `usersAction` holds progress, errors and the details to send). Its `stream` drops the sound level (`rms`) and the signal strength, which the screen never shows: they change every few seconds and would recompose the whole screen. |
 | `StatusCard.kt` | `StatusLeaf`: on-air chip, the frequency numeral (turns like a calendar leaf on change, or cuts when system animations are off), station, song, listening now / listened today / battery, Start or Stop. `DataUseSection` (Home, under the checks): sending now in kbps, mobile data today, Wi-Fi today, in the same three-fact style. |
 | `UsersPage.kt` | The Users page, laid out like Stations. **Send to …** leads the page right after adding someone or a new password: link, username and the password (shown only then), Share and Done. **People:** one row per person (name; phone and when last seen, or "2 phones", or "Not signed in yet"; the saffron Listening tag while their stream from the internet is open). Tap a row to open it in place: each phone, Remove (asks first), Close, New password (a suggested password and Save, in the same place). The last row, **Add a person**, opens the form (username, password with a button for another suggestion); with nobody added the form is open. **Your domain** last. |
 | `SetupCards.kt` | `healthChecks()` (Shizuku, earphones, unrestricted battery, notifications, each with its fix), `ProblemsBlock`, `ChecksSection`, `AddressSection` (Wi-Fi URLs and the port field, always visible, with Save), `TailscaleSection` (account, tailnet address, Sign in / Sign out with a confirm), `DomainField` (the page's domain; also used on the Users page), `LogSection` (newest first). |
 | `ListeningCard.kt` | `ListeningSection`: from the Sunday of the oldest kept day's week to this Saturday (5 or 6 weeks, so all 30 days show), each day shaded by minutes listened; tap a day to see its totals in the Home three-fact style (listened, mobile data, Wi-Fi; a dash where no data use was recorded) and its listens. Fixed to the last 30 days: no paging to other months, since the listen and data histories only keep 30 days. On a narrow phone the grid widens into the side margins so each day is a 48dp touch target; each day is one TalkBack stop. |
-| `StationsCard.kt` | The Stations page, in two regions. **Saved stations:** one row per station (frequency in the calendar numerals, name, and "Broadcasts X" when a custom name hides a different RDS name). Drag a row's handle to move it: the other rows step aside (each row's own height is measured, so taller rows still drop where they look), the page scrolls when the row is held near the top or bottom edge (`LocalPageViewport` from `Pages.kt`), and the new order is saved on release. Handles are locked while a station is open for editing. Screen readers get Move up / Move down actions on the handle. Tap a row to edit it in place: name field, a "Use the name it broadcasts" box (shown when the station sends an RDS name; ticked when it has no custom name, it locks the field to the RDS name, puts the keyboard away, and saving clears the custom name), Remove, Cancel, Save. **Add a station:** Scan for stations (when it can't run, the hint says why: radio off, or the radio needs attention) with Add / Add all for new finds, then a frequency field that checks 87.5–108.0 and already-saved stations. |
+| `StationsCard.kt` | The Stations page, in two regions. **Saved stations:** one row per station (frequency in the calendar numerals, name, and "Broadcasts X" when a custom name hides a different RDS name). Drag a row's handle to move it: the other rows step aside (each row's own height is measured, so taller rows still drop where they look), the page scrolls when the row is held near the top or bottom edge (`LocalPageViewport` from `Pages.kt`), and the new order is saved on release. Handles are locked while a station is open for editing. Screen readers get Move up / Move down actions on the handle. Tap a row to edit it in place: name field, a "Use the name it broadcasts" box (shown when the station sends an RDS name; ticked when it has no custom name, it locks the field to the RDS name, puts the keyboard away, and saving clears the custom name), Remove, Cancel, Save. **Add a station:** Scan for stations (lists all it finds, strongest first, with the signal in words and Saved on the ones already in the list; when it can't run, the hint says why: radio off, or the radio needs attention) with Add / Add all for new finds, then a frequency field that checks 87.5–108.0 and already-saved stations. |
 | `ScreenPreviews.kt` | Compose previews with synthetic data: Home on air (light and dark, and at font scale 1.5), a problem state, stopped at font scale 1.3, and the Listening (also on a 360dp phone), Stations and Setup pages. Focus is kept out of the previews, since the renderer starts in keyboard mode and would draw a focus fill the phone never shows. The README's app images in `docs/images/app-*.png` come from these: `android preview render app --fqn=com.example.fmstreamer.ui.ScreenPreviewsKt.<Name>`, scaled to 672 px wide. |
 | `components/Common.kt` | `Section` (title row, content, hairline), `Rule`, `Hint`, `CheckRow`, `IconAction`. |
 | `components/Icons.kt` | The few Material icons the screen uses, built from their paths (no icons library). |
@@ -428,6 +428,7 @@ because of `closeOnCancel`.
   "details": {              // for the listener app's station details; null while the radio is off
     "broadcastName": "MANGO", // RDS name, or null
     "levelDb": -14,         // sound level, dB below full scale; null for 10 s after a tune, or with no sound at all
+    "signalDbm": -68,       // how strongly the station is received (about -60 strong, below about -90 noise), or null
     "codec": "AAC-LC", "kbps": 128, "sampleRate": 44100, "channels": 2 // absent while no encoder runs
   },
   "stations": [{"f": "91.9", "name": "MANGO"}, …]
@@ -601,8 +602,9 @@ that come from it are left out:
   bar; short news ("Turning the radio off…") shows above the player for a few seconds. On
   Android, Back on the sign-in step goes back to the address step.
 - **Station details** (in the More menu) opens a sheet with the playing station's frequency, names,
-  broadcast text, sound level, stream format and the radio phone's network. It stays open when
-  the phone is rotated or folded, and repeats the red strip's message, which it would cover.
+  broadcast text, radio signal (words, dBm and five bars), sound level, stream format and the
+  radio phone's network. It stays open when the phone is rotated or folded, and repeats the red
+  strip's message, which it would cover.
 - **Sound and visuals** (Android only, in the More menu, or tap the visual) opens a sheet with two
   settings, saved on the phone. Both work on the decoded sound inside the listener app, so each
   listener has their own and the radio app isn't involved:
@@ -692,9 +694,12 @@ would need these lines changed. Everything else is generic.
 4. **Tuner sessions must have audio** (`openTuner(..., withAudio = true, ...)`), a HAL 2.0
    requirement.
 5. **Scan mutes the chip.** `getDynamicProgramList` makes the HAL mute for its sweep and leave
-   it muted, so `scan()` ends with `stop()` + `start(khz)`. The pipe stays open, so listeners
-   only hear a short gap.
-6. **The stock FM app** (`com.android.fmradio`) grabs the tuner and audio path if opened. The
+   it muted. `scan()` then tunes to each station found to measure it (about 0.7 s each), and starts
+   no new measurement after 4 s, because every other radio command waits until the scan ends:
+   stations not reached are listed without a signal. It sends silence meanwhile so listeners don't hear bits of other stations, and ends with
+   `stop()` + `start(khz)`. The pipe stays open, so listeners only hear a gap.
+6. **Signal strength:** the vendor parameter `rssi`, see [Gotchas](#gotchas-learned-the-hard-way).
+7. **The stock FM app** (`com.android.fmradio`) grabs the tuner and audio path if opened. The
    app force-stops it when the engine connects and before each watchdog restart.
 
 The sequence was found by watching the stock FM app (see `experiments/direct-fm/`).
@@ -787,9 +792,17 @@ together), under 1% of the battery per hour. With the radio off it's close to ze
   The round buttons don't shrink, and are sized with `clamp()`.
 - **Earphones are the antenna.** Unplugging them kills reception. The page warns, and reconnects
   6 s after they're back.
-- **There is no signal strength to show.** This phone's radio service (it names itself "AM/FM radio
+- **The standard signal strength is fake.** This phone's radio service (it names itself "AM/FM radio
   mock") reports 0 for the tuned station on every frequency, even empty ones, and a fixed 80 for
-  every station in its scan list. Left and right also differ on empty frequencies (noise), so the
+  every station in its scan list. The real value comes from the vendor parameter `rssi`
+  (`RadioTuner.getParameters`): dBm without the minus sign, about 62 to 71 on good stations and 91
+  to 99 on empty frequencies. A reading takes about half a second, and now and then hangs for 4 s
+  and fails, so the engine takes it on its own thread, a second after a station change and then every
+  15 s, and `status()` returns the last one (nothing after three failures in a row). With the earphones unplugged a good station drops to
+  about -115 dBm. `snr` also answers but jumps around too much to use. Some stations switch off late
+  at night and then measure like an empty frequency; the phone's own sweep may then leave them out
+  of the scan, and if it does find them the scan says "Very weak now". The driver has no forced
+  mono, AF, stereo flag, PI or PTY. Left and right also differ on empty frequencies (noise), so the
   sound can't tell stereo from mono either.
 - **The battery charge counter on this phone reads `1`,** so battery-stats power numbers are
   estimates.

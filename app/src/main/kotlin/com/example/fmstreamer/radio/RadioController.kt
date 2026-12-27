@@ -27,6 +27,8 @@ data class RadioStatus(
   val rt: String = "",
   /** Sound level of the capture (16-bit RMS); near zero means silence. */
   val rms: Double = 0.0,
+  /** How strongly the station is received, in dBm (about -60 is strong, below about -90 is noise); null if unknown. */
+  val signalDbm: Int? = null,
   /** False just after a tune, while [rms] still measures the old station. */
   val levelSettled: Boolean = true,
 ) {
@@ -34,8 +36,8 @@ data class RadioStatus(
   val levelDb: Int? get() = if (on && levelSettled && rms >= 1) (20 * log10(rms / 32768)).roundToInt() else null
 }
 
-/** A station found by [RadioController.scan]. */
-data class FoundStation(val f: String, val ps: String)
+/** A station found by [RadioController.scan]; [signalDbm] as in [RadioStatus]. */
+data class FoundStation(val f: String, val ps: String, val signalDbm: Int? = null)
 
 /**
  * Turns the radio on and off, tunes and scans, through the [FmEngine]. Calls are serialised; all
@@ -138,7 +140,7 @@ class RadioController(
     return tune(if (i < 0) list.first() else list[(i + delta).mod(list.size)])
   }
 
-  /** Stations the radio receives (turns the radio on if needed); learns their broadcast names. */
+  /** Stations the radio receives, strongest first (turns the radio on if needed); learns their broadcast names. */
   suspend fun scan(): List<FoundStation> {
     val e = engine ?: return emptyList()
     if (!isOn(e) && !turnOn("to scan for stations")) return emptyList()
@@ -149,8 +151,8 @@ class RadioController(
       val f = Stations.fromKhz(o.getInt("khz"))
       val ps = o.optString("ps")
       if (ps.isNotBlank()) stations.learnRds(f, ps)
-      FoundStation(f, ps)
-    }
+      FoundStation(f, ps, o.dbm())
+    }.sortedByDescending { it.signalDbm ?: Int.MIN_VALUE }
   }
 
   /** Stops the stock FM app, which would otherwise take the tuner and audio path. */
@@ -169,8 +171,10 @@ class RadioController(
     val frequency = st.optInt("khz").takeIf { on && it > 0 }?.let(Stations::fromKhz) ?: stations.current
     val ps = st.optString("ps").trim()
     if (on && frequency != null && ps.isNotBlank()) stations.learnRds(frequency, ps)
-    _status.value = RadioStatus(on, frequency, ps, st.optString("rt").trim(), st.optDouble("rms", 0.0), levelSettled = System.currentTimeMillis() - tunedAt >= LEVEL_SETTLE_MS)
+    _status.value = RadioStatus(on, frequency, ps, st.optString("rt").trim(), st.optDouble("rms", 0.0), st.dbm().takeIf { on }, levelSettled = System.currentTimeMillis() - tunedAt >= LEVEL_SETTLE_MS)
   }
+
+  private fun JSONObject.dbm(): Int? = optInt("signal").takeIf { it < 0 }
 
   private suspend fun isOn(e: IFmEngine): Boolean =
     io { runCatching { JSONObject(e.status()).optBoolean("on") }.getOrDefault(false) }
