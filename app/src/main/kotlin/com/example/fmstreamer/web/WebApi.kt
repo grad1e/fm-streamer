@@ -176,10 +176,23 @@ class WebApi(
     put("frequency", s.radio.frequency ?: JSONObject.NULL)
     put("station", s.stationName ?: JSONObject.NULL)
     put("song", s.song ?: JSONObject.NULL)
+    put("details", details(s) ?: JSONObject.NULL)
     put("stations", JSONArray().apply {
       s.stations.forEach { st -> put(JSONObject().put("f", st.f).put("name", st.name ?: JSONObject.NULL)) }
     })
   }.toString()
+
+  /** Technical details of the playing station; null while the radio is off. */
+  private fun details(s: StreamState): JSONObject? = if (!s.radio.on) null else JSONObject().apply {
+    put("broadcastName", s.radio.ps.ifEmpty { null } ?: JSONObject.NULL)
+    put("levelDb", s.radio.levelDb ?: JSONObject.NULL)
+    s.format?.let {
+      put("codec", it.codec)
+      put("kbps", it.kbps)
+      put("sampleRate", it.sampleRate)
+      put("channels", it.channels)
+    }
+  }
 
   private companion object {
     const val OTHERS_WAIT_MS = 3_000L

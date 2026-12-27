@@ -425,6 +425,11 @@ because of `closeOnCancel`.
   "frequency": "91.9",
   "station": "MANGO",       // custom name, else RDS name
   "song": "…",              // RDS radio text
+  "details": {              // for the listener app's station details; null while the radio is off
+    "broadcastName": "MANGO", // RDS name, or null
+    "levelDb": -14,         // sound level, dB below full scale; null for 10 s after a tune, or with no sound at all
+    "codec": "AAC-LC", "kbps": 128, "sampleRate": 44100, "channels": 2 // absent while no encoder runs
+  },
   "stations": [{"f": "91.9", "name": "MANGO"}, …]
 }
 ```
@@ -579,7 +584,9 @@ background gets cut off by the phone after 20 or 30 minutes; an app with a media
 or background audio (iOS) does not. It is its own Gradle project (Kotlin Multiplatform with
 Compose Multiplatform); see [listener/README.md](../listener/README.md) for building it.
 
-It uses the same HTTP API as the web page, so the radio needs nothing new:
+It uses the same HTTP API as the web page. Only its station details need something the page doesn't
+use, the `details` part of `/status`; with an older radio app the rows
+that come from it are left out:
 
 - **Setting up:** the person types the radio's address. The app tries `GET /status`. A 200 means
   the home Wi-Fi (no sign-in); a 401 means it asks for a username and password and POSTs
@@ -593,6 +600,9 @@ It uses the same HTTP API as the web page, so the radio needs nothing new:
   problems (can't reach it, needs attention, earphones out) show as a red strip under the top
   bar; short news ("Turning the radio off…") shows above the player for a few seconds. On
   Android, Back on the sign-in step goes back to the address step.
+- **Station details** (in the More menu) opens a sheet with the playing station's frequency, names,
+  broadcast text, sound level, stream format and the radio phone's network. It stays open when
+  the phone is rotated or folded, and repeats the red strip's message, which it would cover.
 - **Play, Stop, stations, the dial** work as on the page: Play POSTs `/radio/on` first if the
   radio is off; Stop stops here and POSTs `/radio/off`; a station change POSTs `/tune` (or
   `/next`, `/prev`) and reopens `/stream?mark=N`. Unlike the page there is only one player, so
@@ -760,6 +770,10 @@ together), under 1% of the battery per hour. With the radio off it's close to ze
   The round buttons don't shrink, and are sized with `clamp()`.
 - **Earphones are the antenna.** Unplugging them kills reception. The page warns, and reconnects
   6 s after they're back.
+- **There is no signal strength to show.** This phone's radio service (it names itself "AM/FM radio
+  mock") reports 0 for the tuned station on every frequency, even empty ones, and a fixed 80 for
+  every station in its scan list. Left and right also differ on empty frequencies (noise), so the
+  sound can't tell stereo from mono either.
 - **The battery charge counter on this phone reads `1`,** so battery-stats power numbers are
   estimates.
 - **tsnet panicked at start** ("no safe place found to store log state"): it finds no log

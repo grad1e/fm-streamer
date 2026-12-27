@@ -1,5 +1,6 @@
 package com.example.fmstreamer.service
 
+import com.example.fmstreamer.audio.StreamFormat
 import com.example.fmstreamer.data.Station
 import com.example.fmstreamer.radio.RadioStatus
 
@@ -20,6 +21,8 @@ data class StreamState(
   /** The phone is on mobile data: the stream runs at [StreamController.MOBILE_BITRATE]. */
   val mobileData: Boolean = false,
   val stations: List<Station> = emptyList(),
+  /** What the stream is encoded as; null while no encoder is running. */
+  val format: StreamFormat? = null,
 ) {
   /** Name of the current station: the user's name for it, else what it broadcasts. */
   val stationName: String?

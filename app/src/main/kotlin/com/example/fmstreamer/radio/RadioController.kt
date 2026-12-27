@@ -14,6 +14,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /** What the radio is doing right now, as reported by the engine. */
 data class RadioStatus(
@@ -25,7 +27,12 @@ data class RadioStatus(
   val rt: String = "",
   /** Sound level of the capture (16-bit RMS); near zero means silence. */
   val rms: Double = 0.0,
-)
+  /** False just after a tune, while [rms] still measures the old station. */
+  val levelSettled: Boolean = true,
+) {
+  /** [rms] in decibels below full scale (0 is the loudest possible); null while off, just tuned, or with no sound at all. */
+  val levelDb: Int? get() = if (on && levelSettled && rms >= 1) (20 * log10(rms / 32768)).roundToInt() else null
+}
 
 /** A station found by [RadioController.scan]. */
 data class FoundStation(val f: String, val ps: String)
@@ -53,6 +60,9 @@ class RadioController(
   /** Frame where the audio of the last tuned station begins, for players that switch over. */
   @Volatile var lastTuneMark: Long? = null
     private set
+
+  /** When the station last changed on a running radio, see [RadioStatus.levelSettled]. */
+  private var tunedAt = 0L
 
   private val engine: IFmEngine? get() = connection.engine.value
 
@@ -108,7 +118,9 @@ class RadioController(
     val e = engine ?: return false
     if (!settings.radioWanted.value) settings.setRadioWanted(true) // picking a station means "I want to listen"
     val before = live.next
-    val ok = if (!isOn(e)) startLocked(khz) else io { runCatching { e.tune(khz) }.getOrDefault(false) }
+    val ok = if (!isOn(e)) startLocked(khz) else {
+      io { runCatching { e.tune(khz) }.getOrDefault(false) }.also { tunedAt = System.currentTimeMillis() }
+    }
     if (!ok) { log.add("could not tune to $f"); return false }
     stations.current = f
     // the new station's audio reaches the encoder a little after the tune
@@ -157,7 +169,7 @@ class RadioController(
     val frequency = st.optInt("khz").takeIf { on && it > 0 }?.let(Stations::fromKhz) ?: stations.current
     val ps = st.optString("ps").trim()
     if (on && frequency != null && ps.isNotBlank()) stations.learnRds(frequency, ps)
-    _status.value = RadioStatus(on, frequency, ps, st.optString("rt").trim(), st.optDouble("rms", 0.0))
+    _status.value = RadioStatus(on, frequency, ps, st.optString("rt").trim(), st.optDouble("rms", 0.0), levelSettled = System.currentTimeMillis() - tunedAt >= LEVEL_SETTLE_MS)
   }
 
   private suspend fun isOn(e: IFmEngine): Boolean =
@@ -170,6 +182,8 @@ class RadioController(
     private const val DEFAULT_STATION = "93.5"
     /** Frames between a tune and the new station's audio reaching the encoder (~0.3 s). */
     private const val TUNE_LATENCY_FRAMES = 13
+    /** The engine measures in 5 s windows, so the first one with only the new station ends within 10 s. */
+    private const val LEVEL_SETTLE_MS = 10_000L
     /** Wait after a tune before answering, so the new station is already buffered. */
     private const val TUNE_WAIT_MS = 800L
   }

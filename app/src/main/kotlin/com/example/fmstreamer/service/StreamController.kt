@@ -2,6 +2,7 @@ package com.example.fmstreamer.service
 
 import com.example.fmstreamer.AppContainer
 import com.example.fmstreamer.audio.AacEncoder
+import com.example.fmstreamer.audio.StreamFormat
 import com.example.fmstreamer.web.HttpServer
 import com.example.fmstreamer.web.LOOPBACK
 import com.example.fmstreamer.web.WebApi
@@ -14,6 +15,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,6 +33,7 @@ import java.net.InetAddress
 class StreamController(private val app: AppContainer) {
   private val radio = app.radio
   private val log = app.log
+  private val format = MutableStateFlow<StreamFormat?>(null)
 
   suspend fun run(): Unit = app.runLock.withLock { // a restart waits for the previous run's teardown
     app.engine.open()
@@ -113,11 +116,13 @@ class StreamController(private val app: AppContainer) {
       while (true) {
         val pcm = withContext(Dispatchers.IO) { runCatching { e.audio() }.getOrNull() } ?: return@collectLatest
         try {
-          encoder.encode(pcm, app.live)
+          encoder.encode(pcm, app.live) { format.value = it }
         } catch (c: CancellationException) {
           throw c
         } catch (t: Exception) {
           log.add("encoder failed (${t.message}), restarting it")
+        } finally {
+          format.value = null // nothing is being encoded now
         }
         delay(ENCODER_RETRY_MS)
       }
@@ -178,8 +183,8 @@ class StreamController(private val app: AppContainer) {
         delay(POLL_MS)
       }
     }.distinctUntilChanged()
-    val device = combine(app.engine.engine, app.antenna.changes(), live, app.network.mobileData()) { e, antenna, flowing, mobile ->
-      Device(e != null, antenna, flowing, mobile)
+    val device = combine(app.engine.engine, app.antenna.changes(), live, app.network.mobileData(), format) { e, antenna, flowing, mobile, format ->
+      Device(e != null, antenna, flowing, mobile, format)
     }
     combine(device, radio.status, app.settings.radioWanted, app.audio.listeners, app.stations.all) { d, status, wanted, listeners, stations ->
       StreamState(
@@ -192,11 +197,12 @@ class StreamController(private val app: AppContainer) {
         radioWanted = wanted,
         listeners = listeners,
         stations = stations,
+        format = d.format,
       )
     }.collect { app.state.value = it }
   }
 
-  private data class Device(val engine: Boolean, val antenna: Boolean, val live: Boolean, val mobileData: Boolean)
+  private data class Device(val engine: Boolean, val antenna: Boolean, val live: Boolean, val mobileData: Boolean, val format: StreamFormat?)
 
   companion object {
     /** AAC bitrate of the live stream (~58 MB per hour per listener). */

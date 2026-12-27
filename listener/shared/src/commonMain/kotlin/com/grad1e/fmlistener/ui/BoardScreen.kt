@@ -42,6 +42,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +108,9 @@ private val BoardState.frequency get() = preview ?: changing?.takeIf { it.isNotE
 @Composable
 fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifier: Modifier = Modifier) {
   var origin by remember { mutableStateOf(Offset.Zero) }
+  // Kept here, above the layouts, so the sheet stays open when the phone is rotated or folded.
+  var details by rememberSaveable { mutableStateOf(false) }
+  if (details) StationDetails(state, onDismiss = { details = false })
   BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.localToWindow(Offset.Zero) }) {
     val density = LocalDensity.current
     val w = maxWidth
@@ -117,7 +121,7 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifie
         val bottom = with(density) { (hinge.bottom - origin.y).toDp() }.coerceIn(top, h - 160.dp)
         Column(Modifier.fillMaxSize()) {
           Column(Modifier.fillMaxWidth().height(top)) {
-            TopBar(state, actions, collapsed = false)
+            TopBar(state, actions, collapsed = false, onDetails = { details = true })
             Banner(state)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
               NowShowing(state, flapHeight(w, top * 0.4f))
@@ -137,7 +141,7 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifie
 
       w >= 600.dp && w > h -> Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
-          TopBar(state, actions, collapsed = false)
+          TopBar(state, actions, collapsed = false, onDetails = { details = true })
           Banner(state)
           Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             NowShowing(state, flapHeight(w / 2, h * 0.2f))
@@ -156,7 +160,7 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifie
         // The big frequency is the list's first item; once it has scrolled away, the top bar shows it small.
         val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
         Column(Modifier.fillMaxSize()) {
-          TopBar(state, actions, collapsed)
+          TopBar(state, actions, collapsed, onDetails = { details = true })
           Banner(state)
           Box(Modifier.fillMaxWidth().weight(1f)) {
             StationList(state, actions, Modifier.fillMaxSize(), listState = list) {
@@ -179,7 +183,7 @@ private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Board.r
 
 /** Fixed bar: the name (or, once scrolled, the station small), the radio phone's network and battery, and More. */
 @Composable
-private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean) {
+private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean, onDetails: () -> Unit) {
   var menu by remember { mutableStateOf(false) }
   Row(
     Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 4.dp),
@@ -232,6 +236,10 @@ private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean)
         contentAlignment = Alignment.Center,
       ) { GlyphIcon(Glyph.More, Board.muted, Modifier.size(22.dp)) }
       DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        DropdownMenuItem(text = { Text("Station details") }, onClick = {
+          menu = false
+          onDetails()
+        })
         DropdownMenuItem(text = { Text("Change radio or sign out") }, onClick = {
           menu = false
           actions.onChangeRadio()
@@ -241,17 +249,20 @@ private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean)
   }
 }
 
-/** A problem with the radio or the connection: a red strip under the top bar, until it's fixed. */
-@Composable
-private fun Banner(state: BoardState) {
-  val s = state.status
-  val text = when {
-    !state.reachable -> "Can't reach the radio. Check your internet. Trying again…"
-    s == null -> null
-    !s.ok -> "The radio phone needs attention. Ask the person who looks after it."
-    !s.antenna -> "The radio phone's earphones are unplugged. They are its antenna."
+/** What's wrong with the radio or the connection, in words; null when all is well. */
+internal val BoardState.problem: String?
+  get() = when {
+    !reachable -> "Can't reach the radio. Check your internet. Trying again…"
+    status == null -> null
+    !status.ok -> "The radio phone needs attention. Ask the person who looks after it."
+    !status.antenna -> "The radio phone's earphones are unplugged. They are its antenna."
     else -> null
   }
+
+/** A [problem], as a red strip under the top bar until it's fixed. */
+@Composable
+private fun Banner(state: BoardState) {
+  val text = state.problem
   AnimatedVisibility(text != null, enter = expandVertically(), exit = shrinkVertically()) {
     Text(
       text.orEmpty(),
