@@ -28,6 +28,11 @@ class Session(private val store: Store) {
 
   fun saveCookie(value: String?) = store.set(COOKIE, value)
 
+  /** A saved choice, like the volume levelling. Kept when the radio is changed. */
+  fun choice(key: String): String? = store.get(key)
+
+  fun saveChoice(key: String, value: String) = store.set(key, value)
+
   fun save(address: String) {
     if (address != _address.value) saveCookie(null)
     store.set(ADDRESS, address)

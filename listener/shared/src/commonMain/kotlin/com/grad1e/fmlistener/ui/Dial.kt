@@ -105,6 +105,7 @@ fun Dial(
     for (t in first..last) {
       if (t > HIGH) break
       val x = mid + (t - shown) * perTenth
+      if (x < 0 || x > size.width) continue
       val h = when {
         t % 10 == 0 -> 30.dp.toPx()
         t % 5 == 0 -> 20.dp.toPx()

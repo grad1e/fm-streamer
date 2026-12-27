@@ -28,7 +28,8 @@ import androidx.media3.session.MediaSessionService
  * - Media3 shows the playing notification and lock-screen controls;
  * - a drop (network change, the radio phone restarting the stream) reconnects after 2 s;
  * - pause stops the stream, and play opens it fresh, so it never plays old buffered audio;
- * - next and previous ask the radio for the next saved station.
+ * - next and previous ask the radio for the next saved station;
+ * - the sound passes through [PlayerSound] for volume levelling and the live visuals.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -46,13 +47,14 @@ class PlaybackService : MediaSessionService() {
     // The sign-in cookie, read fresh for each request (the stream and the lock-screen picture).
     val withCookie = ResolvingDataSource.Factory(http) { spec -> spec.withAdditionalHeaders(app.session.headers()) }
 
-    val exo = ExoPlayer.Builder(this)
+    val exo = ExoPlayer.Builder(this, app.player.sound.renderers(this))
       .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(withCookie))
       .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
       .setHandleAudioBecomingNoisy(true)
       .setWakeMode(C.WAKE_MODE_NETWORK)
       .build()
     exo.addListener(Reconnect(exo))
+    app.player.sound.position = { exo.currentPosition }
 
     val open = PendingIntent.getActivity(
       this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE,
@@ -67,6 +69,7 @@ class PlaybackService : MediaSessionService() {
 
   override fun onDestroy() {
     handler.removeCallbacksAndMessages(null)
+    app.player.sound.position = null
     session?.run {
       player.release()
       release()

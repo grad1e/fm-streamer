@@ -59,5 +59,9 @@ private fun Board(model: ListenerModel, hinge: Hinge?) {
       onChangeRadio = model::changeRadio,
     )
   }
-  BoardScreen(BoardState(status, reachable, play, busy, changing, note, preview), actions, hinge)
+  val levelling by model.levelling.collectAsStateWithLifecycle()
+  val visual by model.visual.collectAsStateWithLifecycle()
+  val motion = rememberLiveMotion(model.sound, play)
+  val sound = motion?.let { SoundUi(levelling, visual, it, model::setLevelling, model::setVisual) }
+  BoardScreen(BoardState(status, reachable, play, busy, changing, note, preview), actions, hinge, sound)
 }

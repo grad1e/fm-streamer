@@ -1,5 +1,7 @@
 package com.grad1e.fmlistener.data
 
+import com.grad1e.fmlistener.audio.Levelling
+import com.grad1e.fmlistener.audio.SoundTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -13,6 +15,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 enum class Screen { Setup, Board }
+
+/** The live picture of the sound. */
+enum class Visual { Off, Bars, Meters, Strips }
 
 enum class SetupStep { Address, SignIn }
 
@@ -64,12 +69,22 @@ class ListenerModel(
 
   val playState: StateFlow<PlayState> = player.state
 
+  /** Null where the player can't level or measure the sound (iOS): hide both settings then. */
+  val sound: SoundTools? = player.sound
+
+  private val _levelling = MutableStateFlow(Levelling.entries.find { it.name == session.choice(LEVELLING) } ?: Levelling.Light)
+  val levelling: StateFlow<Levelling> = _levelling.asStateFlow()
+
+  private val _visual = MutableStateFlow(Visual.entries.find { it.name == session.choice(VISUAL) } ?: Visual.Bars)
+  val visual: StateFlow<Visual> = _visual.asStateFlow()
+
   /** Set by the screen: polls while it's showing, or while playing. */
   val visible = MutableStateFlow(false)
 
   private var noteJob: Job? = null
 
   init {
+    sound?.levelling = _levelling.value
     player.onSkip(next = ::next, previous = ::previous)
 
     scope.launch {
@@ -92,6 +107,18 @@ class ListenerModel(
   }
 
   val address: StateFlow<String?> = session.address
+
+  /** Takes effect at once, also while playing. */
+  fun setLevelling(to: Levelling) {
+    session.saveChoice(LEVELLING, to.name)
+    sound?.levelling = to
+    _levelling.value = to
+  }
+
+  fun setVisual(to: Visual) {
+    session.saveChoice(VISUAL, to.name)
+    _visual.value = to
+  }
 
   // --- setting up -------------------------------------------------------------------------
 
@@ -256,6 +283,8 @@ class ListenerModel(
   }
 
   companion object {
+    private const val LEVELLING = "levelling"
+    private const val VISUAL = "visual"
     private const val POLL_MS = 5_000L
     private const val NOTE_MS = 8_000L
   }
