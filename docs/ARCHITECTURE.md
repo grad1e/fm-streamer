@@ -694,8 +694,9 @@ would need these lines changed. Everything else is generic.
 4. **Tuner sessions must have audio** (`openTuner(..., withAudio = true, ...)`), a HAL 2.0
    requirement.
 5. **Scan mutes the chip.** `getDynamicProgramList` makes the HAL mute for its sweep and leave
-   it muted. `scan()` then tunes to each station found to measure it (about half a second each),
-   sending silence meanwhile so listeners don't hear bits of other stations, and ends with
+   it muted. `scan()` then tunes to each station found to measure it (about 0.7 s each), and starts
+   no new measurement after 4 s, because every other radio command waits until the scan ends:
+   stations not reached are listed without a signal. It sends silence meanwhile so listeners don't hear bits of other stations, and ends with
    `stop()` + `start(khz)`. The pipe stays open, so listeners only hear a gap.
 6. **Signal strength:** the vendor parameter `rssi`, see [Gotchas](#gotchas-learned-the-hard-way).
 7. **The stock FM app** (`com.android.fmradio`) grabs the tuner and audio path if opened. The
@@ -797,7 +798,7 @@ together), under 1% of the battery per hour. With the radio off it's close to ze
   (`RadioTuner.getParameters`): dBm without the minus sign, about 62 to 71 on good stations and 91
   to 99 on empty frequencies. A reading takes about half a second, and now and then hangs for 4 s
   and fails, so the engine takes it on its own thread, a second after a station change and then every
-  15 s, and `status()` returns the last one. With the earphones unplugged a good station drops to
+  15 s, and `status()` returns the last one (nothing after three failures in a row). With the earphones unplugged a good station drops to
   about -115 dBm. `snr` also answers but jumps around too much to use. Some stations switch off late
   at night and then measure like an empty frequency; the phone's own sweep may then leave them out
   of the scan, and if it does find them the scan says "Very weak now". The driver has no forced
