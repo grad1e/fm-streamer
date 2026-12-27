@@ -81,6 +81,8 @@ class PlayerSound : SoundTools {
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
       val format = inputAudioFormat
+      // A reset flushes first, even when nothing was set up since the last one.
+      if (format == AudioProcessor.AudioFormat.NOT_SET) return onReset()
       val l = Leveller(format.sampleRate, format.channelCount)
       leveller = l
       analyser = Analyser(format.sampleRate, format.channelCount)
@@ -93,6 +95,9 @@ class PlayerSound : SoundTools {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+      // At the end of a stream Media3 calls this with nothing before it takes what
+      // [onQueueEndOfStream] put out; a new output buffer here would throw that away.
+      if (!inputBuffer.hasRemaining()) return
       val l = leveller ?: return
       l.mode = levelling
       val input = inputBuffer.asShortBuffer()

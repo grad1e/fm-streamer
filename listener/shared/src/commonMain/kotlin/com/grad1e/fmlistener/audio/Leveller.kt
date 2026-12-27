@@ -57,6 +57,9 @@ class Leveller(sampleRate: Int, private val channels: Int) {
   private var limit = 1f
   private var release = 1f
 
+  /** Highest peak allowed now. It slides between [CEILING] and full scale (Off), so a switch can't tick. 0: not set yet. */
+  private var ceiling = 0f
+
   /** Forgets the sound so far (a new stream or station). */
   fun reset() {
     at = 0
@@ -69,6 +72,7 @@ class Leveller(sampleRate: Int, private val channels: Int) {
     gain = 1f
     limit = 1f
     release = 1f
+    ceiling = 0f
     filters.forEach { it.reset() }
   }
 
@@ -132,6 +136,8 @@ class Leveller(sampleRate: Int, private val channels: Int) {
 
   private fun apply(out: ShortArray, peak: Float, nextPeak: Float) {
     val m = mode
+    val top = if (m == Levelling.Off) 1f else CEILING
+    ceiling = if (ceiling == 0f) top else top.coerceIn(ceiling - CEILING_STEP, ceiling + CEILING_STEP)
     val first = heard in 1..HOLD_BLOCKS + 1 && gainDb == 0f
     val wanted = when {
       m == Levelling.Off -> 0f
@@ -159,7 +165,7 @@ class Leveller(sampleRate: Int, private val channels: Int) {
     // between can go over the ceiling.
     val loudest = max(from, to)
     val here = room(peak, loudest)
-    val next = room(nextPeak, max(to, db(gainDb + UP_MAX)))
+    val next = room(nextPeak, if (wanted > gainDb) db(min(gainDb + UP_MAX, wanted)) else to)
     release = min(1f, min(here, release + RELEASE))
     val limitFrom = min(limit, here)
     val limitTo = min(release, next)
@@ -178,7 +184,7 @@ class Leveller(sampleRate: Int, private val channels: Int) {
     }
   }
 
-  private fun room(peak: Float, gain: Float): Float = if (peak * gain <= CEILING) 1f else CEILING / (peak * gain)
+  private fun room(peak: Float, gain: Float): Float = if (peak * gain <= ceiling) 1f else ceiling / (peak * gain)
 
   private fun peak(block: ShortArray): Float {
     var p = 0
@@ -214,8 +220,9 @@ class Leveller(sampleRate: Int, private val channels: Int) {
     /** Turns up at most 3 dB a second. */
     private const val UP_MAX = 3f / BLOCKS_PER_SECOND
 
-    /** Highest peak it lets out: -1 dB. */
+    /** Highest peak it lets out while levelling: -1 dB. */
     private const val CEILING = 0.891f
+    private const val CEILING_STEP = (1f - CEILING) / 40
 
     /** The limiter lets go over about 0.2 s. */
     private const val RELEASE = 1f / 40

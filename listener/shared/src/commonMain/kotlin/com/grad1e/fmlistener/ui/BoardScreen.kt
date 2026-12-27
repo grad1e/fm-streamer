@@ -134,8 +134,8 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, sound: 
             Banner(state)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
               // A problem's red strip takes the visual's room on a small upright half.
-              val v = visual.takeIf { state.problem == null || top >= 360.dp }
-              NowShowing(state, flapHeight(w, top * if (v == null) 0.4f else 0.3f), visual = v, visualHeight = if (top < 360.dp) 56.dp else 84.dp)
+              val v = visual.takeIf { state.problem == null || top >= 440.dp }
+              NowShowing(state, flapHeight(w, top * if (v == null) 0.4f else 0.3f), visual = v, visualHeight = if (top < 380.dp) 56.dp else 84.dp)
             }
           }
           Spacer(Modifier.height(bottom - top))
@@ -151,11 +151,14 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, sound: 
       }
 
       w >= 600.dp && w > h -> Row(Modifier.fillMaxSize()) {
+        // The player half needs this much height to fit the visual and the song under it (more with
+        // a problem's red strip). On lower screens the visual is above the stations instead.
+        val roomy = h >= if (state.problem == null) 580.dp else 660.dp
         Column(Modifier.weight(1f).fillMaxHeight()) {
           TopBar(state, actions, collapsed = false, onDetails = { details = true }, onSound = openSound)
           Banner(state)
           Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            NowShowing(state, flapHeight(w / 2, h * 0.2f), beside = h < 520.dp, visual = visual.takeIf { h >= 520.dp }, visualHeight = if (h >= 700.dp) 112.dp else 84.dp)
+            NowShowing(state, flapHeight(w / 2, h * 0.2f), beside = h < 520.dp, visual = visual.takeIf { roomy }, visualHeight = if (h >= 700.dp) 112.dp else 84.dp)
           }
           Box {
             Dock(state, actions, compact = h < 520.dp)
@@ -164,8 +167,7 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, sound: 
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(Board.rule))
         StationList(state, actions, Modifier.weight(1f).fillMaxHeight(), title = true) {
-          // A phone on its side has no room for the visual in the player half.
-          if (visual != null && h < 520.dp) item(key = "visual") { visual(56.dp, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) }
+          if (visual != null && !roomy) item(key = "visual") { visual(56.dp, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) }
         }
       }
 

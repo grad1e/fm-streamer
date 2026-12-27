@@ -611,7 +611,8 @@ that come from it are left out:
     talk, only loud and quiet. It holds the sound for 0.2 s to see a jump coming, turns down fast
     and up slowly, leaves pauses alone, and a limiter keeps peaks at −1 dB or lower. With Off the
     samples pass through unchanged.
-  - **The live visual** (LED bars, needle meters, tape strips or Off), under the station's name.
+  - **The live visual** (LED bars, needle meters, tape strips or Off), under the station's name, or above
+    the stations on wide screens too low for that.
     `audio/Analyser.kt` turns the levelled sound into 20 bands and left and right levels, 30 times
     a second. The sound is processed about half a second before it is heard, so `PlayerSound.kt`
     keeps each measurement with its place in the stream and the screen reads the one playing now.
