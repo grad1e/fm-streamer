@@ -25,6 +25,8 @@ class AndroidPlayer(private val context: Context) : AudioPlayer {
   private val _state = MutableStateFlow(PlayState.Stopped)
   override val state: StateFlow<PlayState> = _state.asStateFlow()
 
+  override val sound = PlayerSound()
+
   private var controller: MediaController? = null
   private var connecting = false
   private val waiting = mutableListOf<(MediaController) -> Unit>()

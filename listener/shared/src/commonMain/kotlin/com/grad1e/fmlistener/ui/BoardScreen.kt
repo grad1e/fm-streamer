@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.grad1e.fmlistener.data.PlayState
 import com.grad1e.fmlistener.data.Station
 import com.grad1e.fmlistener.data.Status
+import com.grad1e.fmlistener.data.Visual
 
 /** A horizontal hinge, in window pixels, while a foldable is half open like a laptop. */
 data class Hinge(val top: Float, val bottom: Float)
@@ -101,16 +102,24 @@ private val BoardState.frequency get() = preview ?: changing?.takeIf { it.isNotE
 /**
  * A media app's frame: a fixed top bar, a fixed player at the bottom, and only the station list
  * scrolling between them. The layout never changes between playing and stopped.
+ * [sound] adds the live visual under the station's name and the sheet to change it; null leaves both out.
  * - phone: the frequency is the first thing in the list and shrinks into the top bar on scroll;
  * - half-folded foldable: the station on the upright half; dial, buttons and stations on the flat half;
  * - wide (tablet, unfolded foldable, landscape): the player beside the stations.
  */
 @Composable
-fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifier: Modifier = Modifier) {
+fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, sound: SoundUi?, modifier: Modifier = Modifier) {
   var origin by remember { mutableStateOf(Offset.Zero) }
-  // Kept here, above the layouts, so the sheet stays open when the phone is rotated or folded.
+  // Kept here, above the layouts, so a sheet stays open when the phone is rotated or folded.
   var details by rememberSaveable { mutableStateOf(false) }
+  var tuneSound by rememberSaveable { mutableStateOf(false) }
   if (details) StationDetails(state, onDismiss = { details = false })
+  if (tuneSound && sound != null) SoundSheet(sound, state.play, onDismiss = { tuneSound = false })
+  val openSound: (() -> Unit)? = if (sound == null) null else ({ tuneSound = true })
+  // Null when there is nothing to show, so the layouts close the gap.
+  val visual: (@Composable (Dp, Modifier) -> Unit)? = if (sound == null || sound.visual == Visual.Off) null else { height, m ->
+    VisualButton(sound.visual, sound.motion, state.play, height, onClick = { tuneSound = true }, m)
+  }
   BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.localToWindow(Offset.Zero) }) {
     val density = LocalDensity.current
     val w = maxWidth
@@ -121,10 +130,12 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifie
         val bottom = with(density) { (hinge.bottom - origin.y).toDp() }.coerceIn(top, h - 160.dp)
         Column(Modifier.fillMaxSize()) {
           Column(Modifier.fillMaxWidth().height(top)) {
-            TopBar(state, actions, collapsed = false, onDetails = { details = true })
+            TopBar(state, actions, collapsed = false, onDetails = { details = true }, onSound = openSound)
             Banner(state)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-              NowShowing(state, flapHeight(w, top * 0.4f))
+              // A problem's red strip takes the visual's room on a small upright half.
+              val v = visual.takeIf { state.problem == null || top >= 360.dp }
+              NowShowing(state, flapHeight(w, top * if (v == null) 0.4f else 0.3f), visual = v, visualHeight = if (top < 360.dp) 56.dp else 84.dp)
             }
           }
           Spacer(Modifier.height(bottom - top))
@@ -141,10 +152,10 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifie
 
       w >= 600.dp && w > h -> Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
-          TopBar(state, actions, collapsed = false, onDetails = { details = true })
+          TopBar(state, actions, collapsed = false, onDetails = { details = true }, onSound = openSound)
           Banner(state)
           Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            NowShowing(state, flapHeight(w / 2, h * 0.2f))
+            NowShowing(state, flapHeight(w / 2, h * 0.2f), beside = h < 520.dp, visual = visual.takeIf { h >= 520.dp }, visualHeight = if (h >= 700.dp) 112.dp else 84.dp)
           }
           Box {
             Dock(state, actions, compact = h < 520.dp)
@@ -152,7 +163,10 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifie
           }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(Board.rule))
-        StationList(state, actions, Modifier.weight(1f).fillMaxHeight(), title = true)
+        StationList(state, actions, Modifier.weight(1f).fillMaxHeight(), title = true) {
+          // A phone on its side has no room for the visual in the player half.
+          if (visual != null && h < 520.dp) item(key = "visual") { visual(56.dp, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) }
+        }
       }
 
       else -> {
@@ -160,11 +174,17 @@ fun BoardScreen(state: BoardState, actions: BoardActions, hinge: Hinge?, modifie
         // The big frequency is the list's first item; once it has scrolled away, the top bar shows it small.
         val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
         Column(Modifier.fillMaxSize()) {
-          TopBar(state, actions, collapsed, onDetails = { details = true })
+          TopBar(state, actions, collapsed, onDetails = { details = true }, onSound = openSound)
           Banner(state)
           Box(Modifier.fillMaxWidth().weight(1f)) {
             StationList(state, actions, Modifier.fillMaxSize(), listState = list) {
-              item(key = "now") { NowShowing(state, flapHeight(w, h * 0.15f), Modifier.padding(top = 8.dp, bottom = 20.dp)) }
+              item(key = "now") {
+                val short = h < 700.dp
+                NowShowing(
+                  state, flapHeight(w, h * 0.15f), Modifier.padding(top = 8.dp, bottom = if (short && visual != null) 12.dp else 20.dp),
+                  visual = visual, visualHeight = if (short) 56.dp else 84.dp,
+                )
+              }
             }
             Note(state, Modifier.align(Alignment.BottomCenter))
           }
@@ -183,7 +203,7 @@ private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Board.r
 
 /** Fixed bar: the name (or, once scrolled, the station small), the radio phone's network and battery, and More. */
 @Composable
-private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean, onDetails: () -> Unit) {
+private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean, onDetails: () -> Unit, onSound: (() -> Unit)?) {
   var menu by remember { mutableStateOf(false) }
   Row(
     Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 4.dp),
@@ -236,6 +256,12 @@ private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean,
         contentAlignment = Alignment.Center,
       ) { GlyphIcon(Glyph.More, Board.muted, Modifier.size(22.dp)) }
       DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        if (onSound != null) {
+          DropdownMenuItem(text = { Text("Sound and visuals") }, onClick = {
+            menu = false
+            onSound()
+          })
+        }
         DropdownMenuItem(text = { Text("Station details") }, onClick = {
           menu = false
           onDetails()
@@ -293,8 +319,16 @@ private fun Note(state: BoardState, modifier: Modifier) {
   }
 }
 
+/** The station: frequency, name, the live [visual], and the song. [beside]: name and song next to the frequency, for a low screen. */
 @Composable
-private fun NowShowing(state: BoardState, tileHeight: Dp, modifier: Modifier = Modifier) {
+private fun NowShowing(
+  state: BoardState,
+  tileHeight: Dp,
+  modifier: Modifier = Modifier,
+  beside: Boolean = false,
+  visual: (@Composable (Dp, Modifier) -> Unit)? = null,
+  visualHeight: Dp = 84.dp,
+) {
   val s = state.status
   val name = when {
     state.preview != null -> s?.stations?.firstOrNull { it.f == state.preview }?.name?.takeIf { it != state.preview } ?: ""
@@ -307,26 +341,46 @@ private fun NowShowing(state: BoardState, tileHeight: Dp, modifier: Modifier = M
     !state.listening && !s.radioWanted -> "The radio is off"
     else -> s.song.orEmpty()
   }
+  if (beside) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+      Flaps(state.frequency, tileHeight)
+      Column(Modifier.weight(1f, fill = false)) {
+        StationName(name, TextAlign.Start)
+        SongLine(line, TextAlign.Start)
+      }
+    }
+    return
+  }
   Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Flaps(state.frequency, tileHeight)
-    Text(
-      name.uppercase(),
-      style = cond(32),
-      textAlign = TextAlign.Center,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.padding(top = 12.dp).heightIn(min = 38.dp),
-    )
-    Text(
-      line,
-      style = body(16),
-      textAlign = TextAlign.Center,
-      maxLines = 2,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.heightIn(min = 22.dp),
-    )
+    StationName(name, TextAlign.Center, Modifier.padding(top = 12.dp))
+    if (visual != null) {
+      val short = visualHeight < 84.dp
+      visual(visualHeight, Modifier.padding(top = if (short) 8.dp else 12.dp, bottom = if (short) 8.dp else 10.dp).widthIn(max = 440.dp))
+    }
+    SongLine(line, TextAlign.Center)
   }
 }
+
+@Composable
+private fun StationName(name: String, align: TextAlign, modifier: Modifier = Modifier) = Text(
+  name.uppercase(),
+  style = cond(32),
+  textAlign = align,
+  maxLines = 1,
+  overflow = TextOverflow.Ellipsis,
+  modifier = modifier.heightIn(min = 38.dp),
+)
+
+@Composable
+private fun SongLine(line: String, align: TextAlign) = Text(
+  line,
+  style = body(16),
+  textAlign = align,
+  maxLines = 2,
+  overflow = TextOverflow.Ellipsis,
+  modifier = Modifier.heightIn(min = 22.dp),
+)
 
 /** The fixed player: the tuning strip, then previous, play/stop and next. */
 @Composable

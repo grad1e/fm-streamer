@@ -603,6 +603,22 @@ that come from it are left out:
 - **Station details** (in the More menu) opens a sheet with the playing station's frequency, names,
   broadcast text, sound level, stream format and the radio phone's network. It stays open when
   the phone is rotated or folded, and repeats the red strip's message, which it would cover.
+- **Sound and visuals** (Android only, in the More menu, or tap the visual) opens a sheet with two
+  settings, saved on the phone. Both work on the decoded sound inside the listener app, so each
+  listener has their own and the radio app isn't involved:
+  - **Volume levelling** (Off, Light, Medium, Heavy; Light at first). `audio/Leveller.kt` measures
+    loudness (ITU-R BS.1770 weighting) and steers it toward −14 LUFS. It doesn't recognise ads or
+    talk, only loud and quiet. It holds the sound for 0.2 s to see a jump coming, turns down fast
+    and up slowly, leaves pauses alone, and a limiter keeps peaks at −1 dB or lower. With Off the
+    samples pass through unchanged.
+  - **The live visual** (LED bars, needle meters, tape strips or Off), under the station's name.
+    `audio/Analyser.kt` turns the levelled sound into 20 bands and left and right levels, 30 times
+    a second. The sound is processed about half a second before it is heard, so `PlayerSound.kt`
+    keeps each measurement with its place in the stream and the screen reads the one playing now.
+    It measures only while a visual is on screen and the radio plays. With the phone's animations
+    turned off the visual stays still, and the sheet says why.
+  - **On the iPhone** both are missing: AVPlayer isn't set up to give the app the decoded sound of a live
+    stream. `AudioPlayer.sound` is null there, and the screens leave both out.
 - **Play, Stop, stations, the dial** work as on the page: Play POSTs `/radio/on` first if the
   radio is off; Stop stops here and POSTs `/radio/off`; a station change POSTs `/tune` (or
   `/next`, `/prev`) and reopens `/stream?mark=N`. Unlike the page there is only one player, so

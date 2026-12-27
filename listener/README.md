@@ -18,6 +18,10 @@ does, but keeps playing in the background: a browser tab gets cut off by the pho
   - tablet, unfolded foldable or landscape: the player beside the station list;
   - foldable half-folded like a small laptop: the frequency and station on the upright half,
     and the dial, buttons and stations on the flat half.
+- **Volume levelling (Android only):** evens out quiet talk and loud ads. Off, Light, Medium or
+  Heavy, under More > Sound and visuals.
+- **Live visuals (Android only):** LED bars, needle meters or tape strips that move with the
+  sound. Tap the visual to change it or turn it off.
 - **Signs in the same way as the page:** the radio's address, then a username and password if
   the radio asks for them. On the home Wi-Fi (an address like `192.168.1.20:8000`) no sign-in is
   needed.
@@ -62,9 +66,11 @@ shared Kotlin code first.
 | `shared/src/commonMain/.../data/Session.kt` | The saved radio address and cookie; turns what was typed into a URL |
 | `shared/src/commonMain/.../data/ListenerModel.kt` | Everything the screens show and do; polls `/status` every 5 s while open or playing |
 | `shared/src/commonMain/.../data/AudioPlayer.kt` | What each platform's player must do |
-| `shared/src/commonMain/.../ui/` | The screens: setup, the board, flaps, dial, layouts |
+| `shared/src/commonMain/.../audio/` | The volume levelling, and the measuring behind the live visuals |
+| `shared/src/commonMain/.../ui/` | The screens: setup, the board, flaps, dial, visuals, layouts |
 | `shared/src/iosMain/.../IosPlayer.kt` | AVPlayer, the background audio session, the lock-screen card and buttons |
 | `androidApp/.../PlaybackService.kt` | The Media3 media service: ExoPlayer, wake locks, reconnects, next and previous |
+| `androidApp/.../PlayerSound.kt` | Puts the levelling and the measuring into ExoPlayer's sound path |
 | `androidApp/.../AndroidPlayer.kt` | Connects the shared code to the service |
 | `iosApp/` | The Swift app that shows the shared screens; `project.yml` makes the Xcode project |
 

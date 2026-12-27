@@ -1,5 +1,6 @@
 package com.grad1e.fmlistener.data
 
+import com.grad1e.fmlistener.audio.SoundTools
 import kotlinx.coroutines.flow.StateFlow
 
 enum class PlayState {
@@ -25,6 +26,9 @@ data class NowPlaying(val title: String, val subtitle: String, val artUrl: Strin
  */
 interface AudioPlayer {
   val state: StateFlow<PlayState>
+
+  /** Volume levelling and live levels. Null where the player can't touch the sound (iOS). */
+  val sound: SoundTools? get() = null
 
   /** Starts [url]. After a drop it reopens [again] (the plain stream, not a station-change mark). */
   fun play(url: String, again: String, headers: Map<String, String>, now: NowPlaying)
