@@ -427,30 +427,46 @@ private fun ScanBlock(scan: ScanState, blocked: String?, saved: List<Station>, o
 
 @Composable
 private fun ScanResults(scan: ScanState.Done, saved: List<Station>, onAdd: (String) -> Unit) {
+  if (scan.found.isEmpty()) { Hint("No stations found."); return }
   val fresh = scan.found.filter { found -> saved.none { it.f == found.f } }
-  when {
-    scan.found.isEmpty() -> Hint("No stations found.")
-    fresh.isEmpty() -> Hint("Found ${scan.found.size}, all already saved.")
-    else -> Column(Modifier.fillMaxWidth()) {
-      Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Found ${fresh.size} new", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        if (fresh.size > 1) TextButton(onClick = { fresh.forEach { onAdd(it.f) } }) { Text("Add all") }
-      }
-      fresh.forEach { found ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-          Frequency(found.f)
+  Column(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        if (fresh.isEmpty()) "Found ${scan.found.size}, all already saved" else "Found ${scan.found.size}, ${fresh.size} new",
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.weight(1f),
+      )
+      if (fresh.size > 1) TextButton(onClick = { fresh.forEach { onAdd(it.f) } }) { Text("Add all") }
+    }
+    scan.found.forEach { found ->
+      val station = saved.firstOrNull { it.f == found.f }
+      val name = station?.name ?: found.ps.ifBlank { null }
+      Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Frequency(found.f)
+        Column(Modifier.weight(1f)) {
           Text(
-            found.ps.ifBlank { "No name" },
+            name ?: "No name",
             style = MaterialTheme.typography.bodyLarge,
-            color = if (found.ps.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
+            color = if (name == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
           )
-          TextButton(onClick = { onAdd(found.f) }) { Text("Add") }
+          found.signalDbm?.let { Hint(signalWords(it)) }
         }
+        if (station == null) TextButton(onClick = { onAdd(found.f) }) { Text("Add") } else Hint("Saved", Modifier.padding(horizontal = 12.dp))
       }
     }
+    if (scan.found.any { (it.signalDbm ?: 0) < FAIR_DBM }) Hint("A station can be weak because it is off air. Some switch off late at night.")
   }
 }
+
+/** Reception in plain words; the listener app uses the same steps. */
+private fun signalWords(dbm: Int): String = when {
+  dbm >= STRONG_DBM -> "Strong signal"
+  dbm >= FAIR_DBM -> "Fair signal"
+  else -> "Very weak now"
+}
+
+private const val STRONG_DBM = -76
+private const val FAIR_DBM = -88
 
 @Composable
 private fun AddFrequencyRow(saved: List<Station>, onAdd: (String) -> Unit) {

@@ -13,13 +13,13 @@ interface IFmEngine {
 
     boolean tune(int khz) = 3;
 
-    /** JSON: on, khz, ps, rt, bytes, rms. */
+    /** JSON: on, khz, ps, rt, bytes, rms, and signal (dBm) when the radio reports it. */
     String status() = 4;
 
     /** A pipe carrying live PCM (44.1 kHz, stereo, 16-bit little endian); replaces any earlier pipe. */
     ParcelFileDescriptor audio() = 5;
 
-    /** Stations the radio knows about: JSON array of {khz, ps, signal}. The radio must be on. */
+    /** Stations the radio knows about: JSON array of {khz, ps, signal}, signal in dBm or left out. The radio must be on. */
     String scan() = 7;
 
     /** Runs `am force-stop` (the shell user may; normal apps can't). */

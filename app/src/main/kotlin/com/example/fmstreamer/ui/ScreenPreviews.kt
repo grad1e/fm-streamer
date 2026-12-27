@@ -13,6 +13,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.example.fmstreamer.data.Listen
 import com.example.fmstreamer.data.Station
 import com.example.fmstreamer.radio.PhoneBattery
+import com.example.fmstreamer.radio.FoundStation
 import com.example.fmstreamer.radio.RadioStatus
 import com.example.fmstreamer.radio.ShizukuStatus
 import com.example.fmstreamer.service.StreamState
@@ -81,6 +82,7 @@ private fun PreviewScreen(
   battery: PhoneBattery.Reading?,
   page: Page = Page.HOME,
   usersAction: UsersAction = UsersAction(),
+  scan: ScanState = ScanState.Idle,
 ) {
   FMStreamerTheme {
     val checks = healthChecks(shizuku, device, noActions)
@@ -98,7 +100,7 @@ private fun PreviewScreen(
             onStart = {}, onStop = {},
           )
           Page.LISTENING -> ListeningPage(previewListens, previewNow, previewDataDays)
-          Page.STATIONS -> StationsPage(previewStations, ScanState.Idle, scanBlocked = null, actions = noStationActions)
+          Page.STATIONS -> StationsPage(previewStations, scan, scanBlocked = null, actions = noStationActions)
           Page.USERS -> UsersPage(previewPeople, "radio.example.com", usersAction, previewNow, setOf("Asha"), noUserActions)
           Page.SETUP -> SetupPage(
             listOf("192.168.1.20"), 8000, onPortChange = {},
@@ -155,6 +157,13 @@ private fun ListeningPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allG
 @Preview(name = "Stations", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun StationsPreview() = PreviewScreen(onAir, ShizukuStatus.ACTIVE, allGood, null, Page.STATIONS)
+
+@Preview(name = "Stations after a scan", widthDp = 390, heightDp = 1200, showBackground = true)
+@Composable
+private fun ScannedPreview() = PreviewScreen(
+  onAir, ShizukuStatus.ACTIVE, allGood, null, Page.STATIONS,
+  scan = ScanState.Done(listOf(FoundStation("104.0", "MIRCHI", -63), FoundStation("91.9", "MANGO", -68), FoundStation("98.3", "", -84), FoundStation("102.3", "", -93))),
+)
 
 @Preview(name = "Users", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable

@@ -186,6 +186,7 @@ class WebApi(
   private fun details(s: StreamState): JSONObject? = if (!s.radio.on) null else JSONObject().apply {
     put("broadcastName", s.radio.ps.ifEmpty { null } ?: JSONObject.NULL)
     put("levelDb", s.radio.levelDb ?: JSONObject.NULL)
+    put("signalDbm", s.radio.signalDbm ?: JSONObject.NULL)
     s.format?.let {
       put("codec", it.codec)
       put("kbps", it.kbps)
