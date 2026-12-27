@@ -42,8 +42,8 @@ class AacEncoder(private val bitrate: Int, private val highEfficiency: Boolean =
         codec.configure(format(he = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
       }
       Log.i(TAG, "encoding ${if (he) "HE-AAC" else "AAC-LC"} at ${bitrate / 1000} kbps")
-      onFormat(StreamFormat(if (he) "HE-AAC" else "AAC-LC", bitrate / 1000, RATE, channels = 2))
       codec.start()
+      onFormat(StreamFormat(if (he) "HE-AAC" else "AAC-LC", bitrate / 1000, RATE, channels = 2))
       closeOnCancel(pcm) {
         ParcelFileDescriptor.AutoCloseInputStream(pcm).use { pump(it, codec, out) }
       }

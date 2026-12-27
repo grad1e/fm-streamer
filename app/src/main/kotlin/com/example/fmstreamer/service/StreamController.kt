@@ -121,6 +121,8 @@ class StreamController(private val app: AppContainer) {
           throw c
         } catch (t: Exception) {
           log.add("encoder failed (${t.message}), restarting it")
+        } finally {
+          format.value = null // nothing is being encoded now
         }
         delay(ENCODER_RETRY_MS)
       }

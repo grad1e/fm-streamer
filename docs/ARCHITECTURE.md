@@ -427,8 +427,8 @@ because of `closeOnCancel`.
   "song": "…",              // RDS radio text
   "details": {              // for the listener app's station details; null while the radio is off
     "broadcastName": "MANGO", // RDS name, or null
-    "levelDb": -14,         // sound level, dB below full scale; null when silent
-    "codec": "AAC-LC", "kbps": 128, "sampleRate": 44100, "channels": 2 // absent until the encoder starts
+    "levelDb": -14,         // sound level, dB below full scale; null for 10 s after a tune, or with no sound at all
+    "codec": "AAC-LC", "kbps": 128, "sampleRate": 44100, "channels": 2 // absent while no encoder runs
   },
   "stations": [{"f": "91.9", "name": "MANGO"}, …]
 }
@@ -585,7 +585,8 @@ or background audio (iOS) does not. It is its own Gradle project (Kotlin Multipl
 Compose Multiplatform); see [listener/README.md](../listener/README.md) for building it.
 
 It uses the same HTTP API as the web page. Only its station details need something the page doesn't
-use, the `details` part of `/status`; with an older radio app those rows are left out:
+use, the `details` part of `/status`; with an older radio app the rows
+that come from it are left out:
 
 - **Setting up:** the person types the radio's address. The app tries `GET /status`. A 200 means
   the home Wi-Fi (no sign-in); a 401 means it asks for a username and password and POSTs
@@ -600,7 +601,8 @@ use, the `details` part of `/status`; with an older radio app those rows are lef
   bar; short news ("Turning the radio off…") shows above the player for a few seconds. On
   Android, Back on the sign-in step goes back to the address step.
 - **Station details** (in the More menu) opens a sheet with the playing station's frequency, names,
-  broadcast text, sound level, stream format and the radio phone's network.
+  broadcast text, sound level, stream format and the radio phone's network. It stays open when
+  the phone is rotated or folded, and repeats the red strip's message, which it would cover.
 - **Play, Stop, stations, the dial** work as on the page: Play POSTs `/radio/on` first if the
   radio is off; Stop stops here and POSTs `/radio/off`; a station change POSTs `/tune` (or
   `/next`, `/prev`) and reopens `/stream?mark=N`. Unlike the page there is only one player, so

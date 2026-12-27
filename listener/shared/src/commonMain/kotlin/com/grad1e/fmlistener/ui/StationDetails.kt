@@ -23,10 +23,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.grad1e.fmlistener.data.Status
 
-/** A sheet with the playing station's technical details; it follows [status] while open. */
+/** A sheet with the playing station's technical details; it follows [state] while open. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StationDetails(status: Status?, onDismiss: () -> Unit) {
+fun StationDetails(state: BoardState, onDismiss: () -> Unit) {
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -35,7 +35,9 @@ fun StationDetails(status: Status?, onDismiss: () -> Unit) {
   ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
       Text("STATION DETAILS", style = cond(18, spacing = 0.14f), modifier = Modifier.padding(bottom = 8.dp).semantics { heading() })
-      detailRows(status).forEach { (label, value) ->
+      // The board's red strip is dimmed behind this sheet, so a problem is said here too.
+      state.problem?.let { Text(it, style = body(15, Board.bad), modifier = Modifier.padding(bottom = 12.dp)) }
+      detailRows(state.status).forEach { (label, value) ->
         Box(Modifier.fillMaxWidth().height(1.dp).background(Board.dim.copy(alpha = 0.3f)))
         Row(
           Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 10.dp).semantics(mergeDescendants = true) {},
@@ -46,8 +48,9 @@ fun StationDetails(status: Status?, onDismiss: () -> Unit) {
         }
       }
       val hint = when {
-        status == null -> "Connecting to the radio…"
-        !status.radioOn -> "Press Play to see the sound and stream details."
+        state.problem != null -> null // Play can't help
+        state.status == null -> "Connecting to the radio…"
+        !state.status.radioOn -> "Press Play to see the sound and stream details."
         else -> null
       }
       hint?.let { Text(it, style = body(15), modifier = Modifier.padding(top = 12.dp)) }
@@ -58,14 +61,14 @@ fun StationDetails(status: Status?, onDismiss: () -> Unit) {
 private fun detailRows(s: Status?): List<Pair<String, String>> = buildList {
   s?.frequency?.let { add("Frequency" to "$it MHz") }
   s?.station?.let { add("Name" to it) }
-  val d = s?.details ?: return@buildList
-  add("Name it broadcasts" to (d.broadcastName ?: "None"))
-  s.song?.let { add("Text it broadcasts" to it) }
-  add("Sound level" to (d.levelDb?.let { "$it dB".replace('-', '−') } ?: "–"))
-  if (d.codec != null && d.kbps != null) add("Stream" to "${d.codec}, ${d.kbps} kbps")
-  d.sampleRate?.let { hz ->
+  val d = s?.details
+  if (d != null) add("Name it broadcasts" to (d.broadcastName ?: "None"))
+  s?.song?.let { add("Text it broadcasts" to it) }
+  if (d != null) add("Sound level" to (d.levelDb?.let { "$it dB".replace('-', '−') } ?: "–"))
+  if (d?.codec != null && d.kbps != null) add("Stream" to "${d.codec}, ${d.kbps} kbps")
+  d?.sampleRate?.let { hz ->
     val khz = "${hz / 1000}.${hz % 1000 / 100} kHz"
     add("Sample rate" to if (d.channels == null) khz else "$khz, ${d.channels} channel" + if (d.channels == 1) "" else "s")
   }
-  s.network?.let { add("Radio phone's internet" to if (it == "wifi") "Wi-Fi" else "Mobile data") }
+  s?.network?.let { add("Radio phone's internet" to if (it == "wifi") "Wi-Fi" else "Mobile data") }
 }
