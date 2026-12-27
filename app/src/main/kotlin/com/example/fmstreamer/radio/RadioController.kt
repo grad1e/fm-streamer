@@ -14,6 +14,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /** What the radio is doing right now, as reported by the engine. */
 data class RadioStatus(
@@ -25,7 +27,10 @@ data class RadioStatus(
   val rt: String = "",
   /** Sound level of the capture (16-bit RMS); near zero means silence. */
   val rms: Double = 0.0,
-)
+) {
+  /** [rms] in decibels below full scale (0 is the loudest possible); null while off or silent. */
+  val levelDb: Int? get() = if (on && rms >= 1) (20 * log10(rms / 32768)).roundToInt() else null
+}
 
 /** A station found by [RadioController.scan]. */
 data class FoundStation(val f: String, val ps: String)

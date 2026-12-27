@@ -34,6 +34,20 @@ data class Status(
   val station: String? = null,
   val song: String? = null,
   val stations: List<Station> = emptyList(),
+  /** Null while the radio is off, and from a radio app too old to send it. */
+  val details: Details? = null,
+)
+
+/** Technical details of the playing station. */
+@Serializable
+data class Details(
+  val broadcastName: String? = null,
+  /** Sound level in dB; 0 is the loudest possible. */
+  val levelDb: Int? = null,
+  val codec: String? = null,
+  val kbps: Int? = null,
+  val sampleRate: Int? = null,
+  val channels: Int? = null,
 )
 
 @Serializable

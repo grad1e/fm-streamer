@@ -181,6 +181,8 @@ private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Board.r
 @Composable
 private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean) {
   var menu by remember { mutableStateOf(false) }
+  var details by remember { mutableStateOf(false) }
+  if (details) StationDetails(state.status, onDismiss = { details = false })
   Row(
     Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -232,6 +234,10 @@ private fun TopBar(state: BoardState, actions: BoardActions, collapsed: Boolean)
         contentAlignment = Alignment.Center,
       ) { GlyphIcon(Glyph.More, Board.muted, Modifier.size(22.dp)) }
       DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        DropdownMenuItem(text = { Text("Station details") }, onClick = {
+          menu = false
+          details = true
+        })
         DropdownMenuItem(text = { Text("Change radio or sign out") }, onClick = {
           menu = false
           actions.onChangeRadio()

@@ -13,6 +13,9 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 
+/** What the stream is encoded as, for the station details. */
+data class StreamFormat(val codec: String, val kbps: Int, val sampleRate: Int, val channels: Int)
+
 /**
  * Encodes PCM (44.1 kHz stereo 16-bit) to AAC in ADTS frames for a [LiveBuffer]: AAC-LC, or with
  * [highEfficiency] HE-AAC (AAC-LC at half the sample rate plus SBR, which rebuilds the high
@@ -26,9 +29,9 @@ class AacEncoder(private val bitrate: Int, private val highEfficiency: Boolean =
   /**
    * Encodes [pcm] into [out] until the caller is cancelled or the PCM source closes. Cancellation
    * closes [pcm], which is what unblocks a read waiting for audio that isn't coming (radio off).
-   * Codec failures are thrown to the caller.
+   * Codec failures are thrown to the caller. [onFormat] gets the format really used, once known.
    */
-  suspend fun encode(pcm: ParcelFileDescriptor, out: LiveBuffer) = withContext(Dispatchers.IO) {
+  suspend fun encode(pcm: ParcelFileDescriptor, out: LiveBuffer, onFormat: (StreamFormat) -> Unit = {}) = withContext(Dispatchers.IO) {
     val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     try {
       he = highEfficiency && runCatching { codec.configure(format(he = true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }
@@ -39,6 +42,7 @@ class AacEncoder(private val bitrate: Int, private val highEfficiency: Boolean =
         codec.configure(format(he = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
       }
       Log.i(TAG, "encoding ${if (he) "HE-AAC" else "AAC-LC"} at ${bitrate / 1000} kbps")
+      onFormat(StreamFormat(if (he) "HE-AAC" else "AAC-LC", bitrate / 1000, RATE, channels = 2))
       codec.start()
       closeOnCancel(pcm) {
         ParcelFileDescriptor.AutoCloseInputStream(pcm).use { pump(it, codec, out) }
