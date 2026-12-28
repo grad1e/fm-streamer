@@ -29,6 +29,7 @@
   <div class="song" id="song"></div>
   <div class="offstation" id="offstation" hidden>No saved station here
     <button class="back" id="back">Back</button></div>
+  <canvas id="meters" class="meters" aria-hidden="true" hidden></canvas>
   <div class="dialwrap">
     <canvas id="dial" class="dial" tabindex="0" role="slider" aria-label="Tuning dial"
       aria-valuemin="87.5" aria-valuemax="108"></canvas>
@@ -47,8 +48,29 @@
   <div class="rows" id="list"><div class="empty">Loading stations…</div></div>
 </section>
 
-<div class="help"><button class="link" id="fix">Sound not working? Tap here</button></div>
+<div class="help">
+  <button class="link" id="sound" hidden>Sound and meters</button>
+  <button class="link" id="fix">Sound not working? Tap here</button>
+</div>
 </main>
+<dialog class="sheet" id="soundSheet" aria-labelledby="soundTitle"><div class="sheetin">
+  <h2 id="soundTitle">Sound and meters</h2>
+  <fieldset>
+    <legend>Volume levelling</legend>
+    <p>Evens out quiet talk and loud ads.</p>
+    <div class="choices">
+      <label><input type="radio" name="levelling" value="off"><span>Off</span></label>
+      <label><input type="radio" name="levelling" value="light"><span>Light</span></label>
+      <label><input type="radio" name="levelling" value="medium"><span>Medium</span></label>
+      <label><input type="radio" name="levelling" value="heavy"><span>Heavy</span></label>
+    </div>
+    <p class="words" id="levelWords" aria-live="polite"></p>
+  </fieldset>
+  <label class="switch"><span>VU meters<small>Needles that move with the sound.</small></span>
+    <input type="checkbox" role="switch" id="metersOn"></label>
+  <button class="go" id="soundClose">Done</button>
+</div></dialog>
 <script src="/dial.js"></script>
+<script src="/sound.js"></script>
 <script src="/app.js"></script>
 </body></html>

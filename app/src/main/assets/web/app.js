@@ -6,7 +6,7 @@ const STOP = '<path fill="currentColor" d="M6 6h12v12H6z"/>';
 function makePlayer() {
   const a = new Audio();
   a.preload = 'none';
-  a.addEventListener('playing', () => { if (a === audio) { soundOn(true); setMeta(); } if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
+  a.addEventListener('playing', () => { if (a === audio) { soundOn(true); setMeta(); sound.attach(a, () => a === audio); } if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
   ['waiting', 'stalled', 'pause', 'emptied', 'error'].forEach(ev => a.addEventListener(ev, () => { if (a === audio) soundOn(false); }));
   a.addEventListener('error', () => { if (a === audio && want && !changing) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
   a.addEventListener('ended', () => { if (a === audio && want && !changing) setTimeout(connect, 1000); });
@@ -23,12 +23,17 @@ function waitPlaying(a, ms) {
     a.addEventListener('error', bad);
   });
 }
+// Volume levelling and the VU meters. If the browser can't do them, a plain player takes over.
+const sound = createSound({
+  canvas: $('meters'),
+  onFail() { if (want) { stopPlayer(audio); audio = makePlayer(); connect(); } },
+});
 let audio = makePlayer();
 let want = false, status = null, changing = null, lastTime = 0, stuckSince = 0, antennaWarned = false;
 // the frequency a station change is heading to (its card shows "Tuning…"), when known
 let pendingF = null;
 // "· playing" on the station's card only while sound is actually coming out
-function soundOn(on) { document.body.classList.toggle('playing', on); }
+function soundOn(on) { document.body.classList.toggle('playing', on); sound.playing(on); }
 
 function hint(text, bad, spin) {
   const h = $('hint');
@@ -84,8 +89,15 @@ function setPlaying(on) {
   document.body.classList.toggle('listening', on);
   $('playIcon').innerHTML = on ? STOP : PLAY;
   $('play').setAttribute('aria-label', on ? 'Stop' : 'Play');
-  if (on) { connect(); hint('Connecting…', false, true); }
-  else { audio.pause(); audio.removeAttribute('src'); audio.load(); soundOn(false); hint('Tap the big button to listen'); }
+  if (on) {
+    // levelling and meters were turned off since: back to a player that doesn't go through them
+    if (sound.has(audio) && !sound.active) audio = makePlayer();
+    sound.start();
+    sound.reset();
+    connect();
+    hint('Connecting…', false, true);
+  }
+  else { sound.stop(); audio.pause(); audio.removeAttribute('src'); audio.load(); soundOn(false); hint('Tap the big button to listen'); }
 }
 $('play').onclick = async () => {
   const btn = $('play');
@@ -143,11 +155,13 @@ async function change(path, label, f) {
     const next = makePlayer();
     next.src = '/stream?t=' + Date.now() + (r.mark ? '&mark=' + r.mark : '');
     next.play().catch(() => {});
+    if (sound.has(audio)) sound.attach(next); // so it starts levelled
     started = await waitPlaying(next, 20000);
     if (started) {
       const old = audio;
       audio = next;
       stopPlayer(old);
+      sound.reset();
       soundOn(true);
       lastTime = 0; stuckSince = Date.now();
     } else {
@@ -218,6 +232,23 @@ $('fix').onclick = async () => {
   if (status && !status.live) await post('/restart');
   if (!want) setPlaying(true); else connect();
 };
+
+// the "Sound and meters" sheet: a choice works at once and is kept on this device
+if (sound.supported) {
+  const sheet = $('soundSheet');
+  $('sound').hidden = false;
+  const show = () => {
+    sheet.querySelectorAll('[name=levelling]').forEach(r => { r.checked = r.value === sound.level; });
+    $('levelWords').textContent = LEVELS[sound.level].words;
+    $('metersOn').checked = sound.meters;
+  };
+  const changed = () => { show(); if (want) { sound.start(); sound.attach(audio, (a => () => a === audio)(audio)); } };
+  sheet.querySelectorAll('[name=levelling]').forEach(r => { r.onchange = () => { sound.setLevel(r.value); changed(); }; });
+  $('metersOn').onchange = e => { sound.setMeters(e.target.checked); changed(); };
+  $('sound').onclick = () => { show(); sheet.showModal(); };
+  $('soundClose').onclick = () => sheet.close();
+  sheet.onclick = e => { if (e.target === sheet) sheet.close(); }; // a tap beside the sheet
+}
 
 // how the radio phone reaches the internet, and its battery, so someone notices before it runs flat
 const WIFI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 20.5 1 8.6a15.6 15.6 0 0 1 22 0z"/></svg>';

@@ -54,6 +54,10 @@ main{max-width:480px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16
 .back:active{transform:scale(.97)}
 body:not(.listening) .offstation{display:none}
 
+/* the VU meters (sound.js) */
+.meters{display:block;width:100%;height:112px;margin-top:18px}
+.meters[hidden],body:not(.listening) .meters{display:none}
+
 /* the tuning strip */
 .dialwrap{margin:18px -16px 0;border-block:1px solid var(--rule);padding:6px 0 8px;background:#0c0c0b}
 .dial{display:block;width:100%;height:76px;touch-action:pan-y;cursor:grab;outline:none;
@@ -102,6 +106,33 @@ body.playing .st small.playing{display:block}
 .link{background:none;border:0;color:var(--muted);font-size:16px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:10px}
 .spin{display:inline-block;width:16px;height:16px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes r{to{transform:rotate(1turn)}}
+/* the "Sound and meters" sheet: from the bottom on a phone, in the middle on a wide screen */
+.link[hidden]{display:none}
+.help .link{display:block;margin-inline:auto}
+.help .link[hidden]{display:none}
+.sheet{width:min(100%,480px);max-width:none;margin:auto auto 0;padding:0;border:0;border-radius:16px 16px 0 0;background:var(--tile);color:var(--ink)}
+.sheet::backdrop{background:rgba(0,0,0,.6)}
+.sheetin{padding:22px 20px max(22px,env(safe-area-inset-bottom))}
+.sheet h2{padding:0 0 18px;border:0;font-size:18px;color:var(--ink)}
+.sheet fieldset{margin:0;padding:0;border:0;min-width:0}
+.sheet legend{padding:0;font-weight:600}
+.sheet p{margin:2px 0 12px;font-size:16px;color:var(--muted)}
+.sheet .words{margin:12px 0 0;min-height:4.2em}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);border-radius:8px;background:var(--board)}
+.choices input{position:absolute;opacity:0;pointer-events:none}
+.choices label{position:relative;cursor:pointer}
+.choices span{display:grid;place-items:center;min-height:48px;border-radius:8px;font:600 19px/1 var(--cond);letter-spacing:.02em}
+.choices input:checked+span{background:var(--brand);color:var(--brand-ink)}
+.choices input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:56px;margin-top:12px;font-weight:600;cursor:pointer}
+.switch small{display:block;font-size:16px;font-weight:500;color:var(--muted)}
+.switch input{appearance:none;position:relative;flex-shrink:0;width:52px;height:30px;margin:0;border-radius:15px;background:var(--board);border:2px solid var(--dim);cursor:pointer}
+.switch input::after{content:"";position:absolute;top:4px;left:4px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .15s ease-out}
+.switch input:checked{background:var(--brand);border-color:var(--brand)}
+.switch input:checked::after{transform:translateX(22px);background:var(--brand-ink)}
+.sheet .go{width:100%}
+@media (min-width:640px){.sheet{margin:auto;border-radius:16px}}
+@media (prefers-reduced-motion:reduce){.switch input::after{transition:none}}
 /* stations, the dial and previous/next only while listening */
 body:not(.listening) #stations,body:not(.listening) .dialwrap{display:none}
 
@@ -120,7 +151,7 @@ body:not(.listening) #stations,body:not(.listening) .dialwrap{display:none}
   body.listening .dialwrap{margin-inline:0;border:1px solid var(--rule);border-radius:8px}
   body.listening .board{grid-area:board;margin-top:22px}
   body.listening .help{grid-area:help;margin-top:16px;text-align:left}
-  body.listening .help .link{padding-left:2px}
+  body.listening .help .link{padding-left:2px;margin-inline:0}
   body.listening .st{min-height:60px;padding-inline:10px}
   body.listening h2{padding-inline:10px}
   @media (hover:hover){body.listening .st:not(:disabled):hover{background:#181816}}

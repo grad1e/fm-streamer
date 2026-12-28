@@ -53,6 +53,8 @@ own page.
   offers a one-tap way back if you end up between stations.
 - **Gap-free station changes.** The old station keeps playing until the new one starts, and
   the page only says "Playing" once there is sound.
+- **Volume levelling and VU meters** on the web page, for computers and Android phones. Levelling
+  evens out quiet talk and loud ads. Each listener turns them on or off for their own device.
 - **Made for non-technical listeners.** A dark page styled like a railway departure board: one
   big button, plain-language status messages and large touch targets. It can be added to the
   home screen like an app.

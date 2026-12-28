@@ -280,6 +280,7 @@ pages and rotating.
 | `index.html` | Page structure, styled as a railway departure board: top line ("Radio", the radio phone's network and battery), the frequency on split-flap tiles, station name, song, "No saved station here / Back to …", the dial, ⏮ ▶ ⏭, the station rows, "Sound not working?" link. |
 | `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. One column on phones. On wide screens (at least 880 px wide and 560 px tall, such as a computer's browser or a tablet on its side), while listening, the station rows stand beside the player, which stays in place while the list scrolls; a phone on its side keeps one column. |
 | `app.js` | Player logic, polling, station changes, the dial wiring, the flaps (`setFlaps`: changed tiles flip once on a station change, not while dragging the dial, not with reduced motion), network and battery, Media Session (lock-screen controls and `/art.png` artwork, set only when the station or song changes). |
+| `sound.js` | `createSound({canvas, onFail})`: volume levelling and the VU meters, in the browser (see [Levelling and meters](#levelling-and-meters-soundjs)). |
 | `dial.js` | `createDial(canvas, {onMove, onSettle})`: the canvas tuning dial. |
 | `fonts/` | Barlow and Barlow Condensed (WOFF2, SIL OFL 1.1: `docs/licenses/Barlow-OFL.txt` and `BarlowCondensed-OFL.txt`), served from the phone so the page looks right without internet. |
 | `manifest.json` | So the page can be added to a home screen; its icons are `/icon.png?size=192` and `512`. The page also links `/icon.png?size=180` as the iPhone home-screen icon. |
@@ -447,6 +448,22 @@ because of `closeOnCancel`.
   radio phone needs attention, radio off, and so on.
 - The **dial and station list only show while listening** (`body.listening`).
 - **Media Session**: play, pause and next/previous work from the lock screen or headphones.
+
+### Levelling and meters (`sound.js`)
+
+- **Opened from "Sound and meters"** at the bottom of the page. Each device keeps its own choice
+  (`localStorage`). Levelling starts Off. The meters start on on a computer and off on a phone.
+- **With both off the player plays straight to the speaker**, as if the file weren't there. With one
+  on, the player goes through Web Audio: a 0.2 s hold, the gain, a limiter, then the speaker.
+- **Levelling** follows the listener app's `Leveller.kt`: loudness as the ear hears it (BS.1770),
+  pulled toward -14 LUFS; down fast, up at most 3 dB a second. It uses only built-in nodes, since
+  an AudioWorklet needs https and the page is plain http on the home Wi-Fi.
+- **Not on iPhone or iPad:** they can pause Web Audio when the screen locks, which would stop the
+  radio. The link is hidden there.
+- **Hearing the radio comes first:** a player goes through Web Audio only once that is running. If it
+  stops or gives only silence for 6 s, `onFail` starts a plain player instead.
+- **The needles' canvas stays off the graphics chip** (`willReadFrequently`). In Android Chrome a
+  screen going off in the middle of a drawing blocked the page, and the sound, for 20 seconds.
 
 ### The dial (`dial.js`)
 
