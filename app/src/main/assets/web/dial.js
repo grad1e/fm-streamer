@@ -25,55 +25,42 @@ function createDial(canvas, { onMove, onSettle }) {
       canvas.height = Math.round(h * dpr);
     }
     const css = getComputedStyle(canvas);
-    const ink = css.getPropertyValue('--ink').trim();
-    const muted = css.getPropertyValue('--muted').trim();
-    const brand = css.getPropertyValue('--brand').trim();
-    const needle = css.getPropertyValue('--needle').trim();
+    const color = name => css.getPropertyValue('--' + name).trim();
+    const muted = color('muted'), dim = color('dim');
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const mid = w / 2, base = h - 14;
+    const mid = w / 2;
     const first = Math.max(DIAL_MIN, Math.floor(value - mid / PX_PER_TENTH) - 1);
     const last = Math.min(DIAL_MAX, Math.ceil(value + mid / PX_PER_TENTH) + 1);
     ctx.textAlign = 'center';
-    ctx.font = '600 17px "Barlow Condensed", "Roboto Condensed", sans-serif';
+    ctx.font = '500 13px "Barlow", system-ui, sans-serif';
     for (let t = first; t <= last; t++) {
       const x = mid + (t - value) * PX_PER_TENTH;
       const whole = t % 10 === 0, half = t % 5 === 0;
-      ctx.strokeStyle = whole ? ink : muted;
-      ctx.globalAlpha = whole ? 0.9 : half ? 0.6 : 0.35;
-      ctx.lineWidth = whole ? 2 : 1;
-      const len = whole ? 24 : half ? 16 : 9;
-      ctx.beginPath();
-      ctx.moveTo(x, base);
-      ctx.lineTo(x, base - len);
-      ctx.stroke();
-      if (whole && (t / 10) % 2 === 0) {
-        ctx.globalAlpha = 0.85;
-        ctx.fillStyle = ink;
-        ctx.fillText(String(t / 10), x, base - 32);
+      ctx.fillStyle = whole ? muted : dim;
+      ctx.globalAlpha = whole ? 1 : 0.6;
+      ctx.fillRect(x - 0.5, 8, 1, whole ? 30 : half ? 20 : 11);
+      if (t % 20 === 0) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = dim;
+        ctx.fillText(String(t / 10), x, h - 10);
       }
     }
     // saved stations: a dot under their tick
     ctx.globalAlpha = 1;
-    ctx.fillStyle = brand;
+    ctx.fillStyle = color('brand');
     for (const t of marks) {
       const x = mid + (t - value) * PX_PER_TENTH;
       if (x < -4 || x > w + 4) continue;
       ctx.beginPath();
-      ctx.arc(x, base + 8, 3.5, 0, Math.PI * 2);
+      ctx.arc(x, 44, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
-    // the needle
-    ctx.strokeStyle = needle;
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(mid, base - 30); // below the numbers, so none is hidden
-    ctx.lineTo(mid, base + 2);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
+    // the needle stops above the numbers, so none is hidden
+    ctx.fillStyle = color('needle');
+    ctx.fillRect(mid - 1.5, 2, 3, 48);
   }
 
   function moveTo(v) {

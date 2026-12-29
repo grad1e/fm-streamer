@@ -8,9 +8,9 @@ phone or computer, press play, and hear the radio. The page also lets you change
 with a dial, and turn the radio off.
 
 <p align="center">
-  <img src="docs/images/web-page-start.png" alt="The web page before playing: 91.9 on split-flap tiles, the station name MANGO and the song below it, Wi-Fi and 72% battery at the top, and a big amber play button" width="300">
+  <img src="docs/images/web-page-start.png" alt="The web page before playing: 102.3 on split-flap tiles with the station name, an unlit row of LED bars, the station list, and at the bottom a tuning strip and a big amber play button" width="300">
   &nbsp;
-  <img src="docs/images/web-page-playing.png" alt="The web page while playing: the same tiles, a tuning strip, previous, stop and next buttons, and a departure-board list of stations with MANGO lit as playing" width="300">
+  <img src="docs/images/web-page-playing.png" alt="The web page while playing: the LED bars move with the sound, the song name is below them, and the station is lit as playing in the list" width="300">
 </p>
 
 The app on the phone is a small console for whoever looks after it. Home answers "is it on air,
@@ -53,6 +53,9 @@ own page.
   offers a one-tap way back if you end up between stations.
 - **Gap-free station changes.** The old station keeps playing until the new one starts, and
   the page only says "Playing" once there is sound.
+- **Volume levelling and moving visuals** on the web page, for computers and Android phones.
+  Levelling evens out quiet talk and loud ads. The visuals are LED bars, needle meters and tape
+  strips, and a tap fills the screen with them. Each listener chooses for their own device.
 - **Made for non-technical listeners.** A dark page styled like a railway departure board: one
   big button, plain-language status messages and large touch targets. It can be added to the
   home screen like an app.

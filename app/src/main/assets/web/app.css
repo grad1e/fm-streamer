@@ -8,7 +8,7 @@
   --board:#111110;--tile:#232321;--tile-top:#2b2b28;--split:#080808;--rule:#2a2a27;
   --ink:#f5f5f0;--muted:#a3a29a;--dim:#8c8b83;
   --brand:#f5a300;--brand-ink:#141005;--brand-soft:#2b2210;
-  --bad:#ff6b5e;--needle:#f5f5f0;
+  --bad:#ff6b5e;--bad-soft:#4a1a15;--needle:#f5f5f0;
   --cond:"Barlow Condensed","Roboto Condensed","Arial Narrow",sans-serif;
   --text:"Barlow",system-ui,-apple-system,sans-serif;
   color-scheme:dark;
@@ -19,114 +19,185 @@ body{margin:0;background:var(--board);color:var(--ink);font:500 18px/1.4 var(--t
 ::selection{background:var(--brand);color:var(--brand-ink)}
 :focus-visible{outline:2px solid var(--brand);outline-offset:3px}
 button{font:inherit;color:inherit}
-main{max-width:480px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+.icon{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer;flex-shrink:0}
+.icon svg{width:24px;height:24px}
+.icon:active{background:var(--tile)}
 
-/* top line: the page's name, then the radio phone's network and battery */
-.top{display:flex;align-items:center;gap:12px;min-height:32px}
-.brand{font:700 17px/1 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-.phone{margin-left:auto;display:flex;align-items:center;gap:16px;font:600 15px/1 var(--text);color:var(--muted);font-variant-numeric:tabular-nums}
-.phone[hidden]{display:none}
+/* The same frame as the listener app: a fixed bar on top, the player fixed at the bottom, and only
+   the stations scroll between them. It looks the same playing or stopped. */
+.app{height:100vh;height:100dvh;overflow:hidden}
+.app main{height:100%;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.top{position:relative;display:flex;align-items:center;height:56px;padding:0 4px 0 20px;flex-shrink:0;z-index:2}
+.title{flex:1;min-width:0;display:grid;align-items:center}
+.title>*{grid-area:1/1;transition:opacity .2s}
+.brand{font:600 18px/1 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.mini{display:flex;align-items:baseline;gap:10px;min-width:0;opacity:0;font:600 20px/1.2 var(--cond);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.mini b,.fulltop b{font:600 24px/1.2 var(--cond);letter-spacing:.06em;color:var(--brand)}
+.mini span{overflow:hidden;text-overflow:ellipsis}
+.collapsed .brand{opacity:0}
+.collapsed .mini{opacity:1}
+.phone{display:flex;align-items:center;gap:14px;margin-left:12px;font:500 14px/1 var(--text);color:var(--muted);font-variant-numeric:tabular-nums}
 .net,.battery{display:flex;align-items:center;gap:6px}
-.net[hidden],.battery[hidden]{display:none}
-.net svg{width:17px;height:17px}
+.net svg{width:18px;height:18px}
 .battery svg{width:25px;height:13px}
 .battery.low{color:var(--bad)}
 .battery.charging{color:var(--brand)}
+.menu{position:absolute;right:8px;top:52px;min-width:210px;padding:6px 0;border-radius:8px;background:var(--tile-top);box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.menu button{display:block;width:100%;min-height:48px;padding:0 16px;border:0;background:none;text-align:left;font:500 16px/1.2 var(--text);cursor:pointer}
+.menu button:hover,.menu button:active{background:var(--rule)}
+.problem{flex-shrink:0;padding:12px 20px;background:var(--bad-soft);font-size:16px}
 
-/* the frequency on split-flap tiles */
-.now{text-align:center;padding-top:22px}
-.flaps{display:flex;justify-content:center;gap:6px;height:clamp(96px,30vw,128px);perspective:400px}
-.flap{position:relative;width:clamp(60px,19vw,82px);border-radius:8px;
+.mid{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-color:var(--rule) transparent}
+
+/* the frequency on split-flap tiles; everything in them follows the tile's height */
+.now{padding:8px 20px 20px;text-align:center}
+.app,.private{--flap:clamp(52px,min(21.7vw,15vh),128px)}
+.flaps{display:flex;justify-content:center;gap:calc(var(--flap)*.06);height:var(--flap);perspective:400px}
+.flap{position:relative;width:calc(var(--flap)*.64);border-radius:8px;
   background:linear-gradient(var(--tile-top) 0 50%,var(--tile) 50% 100%);
-  box-shadow:0 2px 0 rgba(0,0,0,.6),0 8px 18px -8px rgba(0,0,0,.8);
-  display:grid;place-items:center;font:700 clamp(76px,24vw,104px)/1 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums}
+  display:grid;place-items:center;font:600 calc(var(--flap)*.8)/1 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums}
 .flap::after{content:"";position:absolute;left:0;right:0;top:calc(50% - 1px);height:2px;background:var(--split)}
-.flap.dot{width:clamp(16px,5vw,22px);background:none;box-shadow:none}
+.flap.dot{width:calc(var(--flap)*.18);background:none}
 .flap.dot::after{display:none}
 .flap.flip{animation:flip .26s cubic-bezier(.2,.7,.3,1)}
 @keyframes flip{0%{transform:rotateX(0)}45%{transform:rotateX(-88deg);filter:brightness(.55)}55%{transform:rotateX(88deg);filter:brightness(.55)}100%{transform:rotateX(0)}}
-@media (prefers-reduced-motion:reduce){.flap.flip{animation:none}}
-.station{margin-top:16px;font:600 clamp(28px,8.5vw,36px)/1.1 var(--cond);letter-spacing:.06em;text-transform:uppercase;min-height:1.1em;overflow-wrap:anywhere}
-.song{font-size:17px;color:var(--muted);margin-top:6px;min-height:1.4em}
+@media (prefers-reduced-motion:reduce){.flap.flip{animation:none}.title>*{transition:none}}
+.station{margin-top:12px;font:600 32px/1.2 var(--cond);letter-spacing:.06em;text-transform:uppercase;min-height:1.2em;overflow-wrap:anywhere}
+.song{font-size:17px;color:var(--muted);min-height:1.4em}
 .offstation{margin-top:10px;font-size:16px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px}
-.offstation[hidden]{display:none}
 .back{min-height:44px;padding:0 18px;border:2px solid var(--brand);border-radius:8px;background:transparent;color:var(--brand);font:600 18px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 .back:active{transform:scale(.97)}
-body:not(.listening) .offstation{display:none}
 
-/* the tuning strip */
-.dialwrap{margin:18px -16px 0;border-block:1px solid var(--rule);padding:6px 0 8px;background:#0c0c0b}
-.dial{display:block;width:100%;height:76px;touch-action:pan-y;cursor:grab;outline:none;
+/* the moving visual (sound.js); a tap shows it on the full screen */
+.visualbtn{display:block;width:100%;max-width:440px;margin:12px auto 10px;padding:0;border:0;border-radius:8px;background:none;overflow:hidden;cursor:pointer}
+.visual{display:block;width:100%;height:84px}
+
+/* the stations: one row each, the playing one lit */
+h2{margin:0;padding:4px 20px 6px;font:600 15px/1.4 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.rows{border-bottom:1px solid var(--rule)}
+.st{display:flex;align-items:center;width:100%;min-height:60px;padding:10px 20px;border:0;border-top:1px solid var(--rule);background:none;text-align:left;cursor:pointer}
+.st b{width:76px;flex-shrink:0;font:600 26px/1.1 var(--cond);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.st .name{flex:1;min-width:0;font:600 21px/1.15 var(--cond);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);overflow-wrap:anywhere}
+.st small{display:flex;align-items:center;gap:6px;margin-left:10px;font:600 15px/1 var(--cond);letter-spacing:.1em;text-transform:uppercase;color:var(--brand)}
+.st small:not(.tuning)::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.st small.air{color:var(--dim)}
+body.playing .st small.air,body:not(.playing) .st small.playing{display:none}
+.st.on{background:var(--brand-soft);cursor:default}
+.st.on b,.st.pending b{color:var(--brand)}
+.st.on .name{color:var(--ink)}
+.st:disabled{cursor:default}
+.st:disabled:not(.pending){opacity:.45}
+.st:focus-visible{outline-offset:-3px}
+@media (hover:hover){.st:not(.on):not(:disabled):hover{background:#181816}}
+.empty{color:var(--muted);font-size:16px;padding:14px 20px}
+.link{display:block;margin:14px auto 18px;padding:10px;border:0;background:none;color:var(--muted);font-size:16px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+/* the player: the tuning strip, previous, play/stop, next, and what's going on in words */
+.dock{flex-shrink:0;text-align:center}
+.dialwrap{border-top:1px solid var(--rule);background:#0c0c0b}
+.dial{display:block;width:100%;height:76px;touch-action:pan-y;cursor:grab;outline-offset:-2px;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);
   mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent)}
 .dial.dragging{cursor:grabbing}
 .dial.busy{opacity:.45}
-.dialhint{font-size:15px;color:var(--dim)}
-.dial:focus-visible+.dialhint{color:var(--brand)}
-
-/* previous, play/stop, next */
-.controls{display:flex;align-items:center;justify-content:center;gap:clamp(18px,7vw,30px);margin-top:22px}
-.round{border:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;flex-shrink:0;aspect-ratio:1;transition:transform .12s ease-out}
-.play{width:clamp(88px,26vw,104px);background:var(--brand);color:var(--brand-ink);box-shadow:0 6px 20px -6px rgba(245,163,0,.55)}
-.play svg{width:44%;height:44%}
-.step{width:clamp(54px,15vw,62px);background:var(--tile);color:var(--ink)}
-.step svg{width:46%;height:46%}
+.controls{display:flex;align-items:center;justify-content:center;gap:30px;padding:16px 0 10px}
+.round{position:relative;border:0;border-radius:50%;padding:0;display:grid;place-items:center;cursor:pointer;flex-shrink:0;transition:transform .12s ease-out}
+.play{width:92px;height:92px;margin:0 6px;background:var(--brand);color:var(--brand-ink);box-shadow:0 4px 12px rgba(0,0,0,.5)}
+.step{width:56px;height:56px;background:var(--tile);color:var(--ink)}
+.round svg{width:44%;height:44%}
 .round:active{transform:scale(.95)}
 .round:disabled{opacity:.4;cursor:default}
-.hint{margin-top:14px;font-size:18px;font-weight:600;color:var(--brand);min-height:1.4em}
+.play.waiting::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:3px solid var(--brand);border-left-color:transparent;border-bottom-color:transparent;animation:r .9s linear infinite}
+@keyframes r{to{transform:rotate(1turn)}}
+.hint{padding:0 20px 14px;font-size:17px;font-weight:600;line-height:1.35;color:var(--brand);min-height:calc(1.35em + 14px)}
 .hint.bad{color:var(--bad)}
 
-/* the board: one row per saved station */
-.board{margin-top:30px}
-h2{display:flex;justify-content:space-between;margin:0;padding:0 2px 8px;border-bottom:1px solid var(--rule);
-  font:600 14px/1 var(--cond);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
-.rows{display:flex;flex-direction:column}
-.st{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:0 2px;border:0;border-bottom:1px solid var(--rule);background:none;text-align:left;cursor:pointer}
-.st .lamp{width:10px;height:10px;border-radius:50%;background:var(--tile);flex-shrink:0}
-.st b{flex:1;min-width:0;font:600 25px/1.1 var(--cond);letter-spacing:.05em;text-transform:uppercase;overflow-wrap:anywhere}
-.st .f{font:600 25px/1 var(--cond);color:var(--brand);font-variant-numeric:tabular-nums}
-.st small{display:block;font:600 15px/1.2 var(--text);letter-spacing:0;text-transform:none;color:var(--brand);margin-top:3px}
-.st small.playing{display:none}
-body.playing .st small.playing{display:block}
-.st:active{background:#181816}
-.st.on b{color:var(--brand)}
-.st.on .lamp,.st.pending .lamp{background:var(--brand);box-shadow:0 0 10px rgba(245,163,0,.7)}
-.st.pending .lamp{animation:blink 1s ease-in-out infinite}
-@keyframes blink{50%{opacity:.25}}
-.st:disabled{cursor:default}
-.st:disabled:not(.pending){opacity:.5}
-.st .spin{width:12px;height:12px;border-width:2px;vertical-align:-1px}
-.empty{color:var(--muted);font-size:16px;padding:14px 2px}
-
-.help{margin-top:28px;text-align:center}
-.link{background:none;border:0;color:var(--muted);font-size:16px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:10px}
-.spin{display:inline-block;width:16px;height:16px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-2px;margin-right:6px}
-@keyframes r{to{transform:rotate(1turn)}}
-/* stations, the dial and previous/next only while listening */
-body:not(.listening) #stations,body:not(.listening) .dialwrap{display:none}
-
-/* Wide screens (a computer's browser tab, a tablet on its side): while listening, the board's
-   rows stand beside the player instead of under it, so every station is in view. The player
-   stays put while a long list scrolls. Phones, and phones on their side (too short for the
-   player beside anything), keep the single column. */
-@media (min-width:880px) and (min-height:560px){
-  body.listening main{
-    max-width:1040px;display:grid;align-items:start;
-    grid-template-columns:minmax(400px,460px) minmax(0,1fr);column-gap:clamp(40px,5vw,72px);
-    grid-template-areas:"top top" "now board" "now help";
-  }
-  body.listening .top{grid-area:top}
-  body.listening .now{grid-area:now;position:sticky;top:max(14px,env(safe-area-inset-top))}
-  body.listening .dialwrap{margin-inline:0;border:1px solid var(--rule);border-radius:8px}
-  body.listening .board{grid-area:board;margin-top:22px}
-  body.listening .help{grid-area:help;margin-top:16px;text-align:left}
-  body.listening .help .link{padding-left:2px}
-  body.listening .st{min-height:60px;padding-inline:10px}
-  body.listening h2{padding-inline:10px}
-  @media (hover:hover){body.listening .st:not(:disabled):hover{background:#181816}}
+/* low phones: a smaller player, so stations still fit above it */
+@media (max-height:699px){
+  .visual{height:56px}
+  .visualbtn{margin-block:8px}
+  .now{padding-bottom:12px}
+  .controls{padding:10px 0 6px}
+  .play{width:76px;height:76px}
+  .step{width:52px;height:52px}
+  .hint{padding-bottom:8px;font-size:16px;min-height:calc(1.35em + 8px)}
 }
-body:not(.listening) .step{visibility:hidden}
+
+/* wide screens (a computer, a tablet or phone on its side): the player beside the stations */
+@media (min-width:600px) and (orientation:landscape){
+  .app{--flap:clamp(52px,min(10.8vw,20vh),128px)}
+  .app main{display:grid;grid-template:"top list" auto "problem list" auto "now list" 1fr "dock list" auto/minmax(0,1fr) minmax(0,1fr)}
+  .mid{display:contents}
+  .top{grid-area:top}
+  .problem{grid-area:problem}
+  /* in the middle; what doesn't fit scrolls instead of running over the bars above and below */
+  .app .now{grid-area:now;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding-block:8px;scrollbar-width:none}
+  .app .now>*{flex-shrink:0}
+  .app .now::before,.app .now::after{content:"";margin:auto}
+  .dock{grid-area:dock}
+  .board{grid-area:list;min-height:0;overflow-y:auto;border-left:1px solid var(--rule);padding-top:18px;scrollbar-color:var(--rule) transparent}
+  .board .visualbtn{width:calc(100% - 40px);max-width:none;margin:0 20px 14px}
+  .collapsed .brand{opacity:1}
+  .collapsed .mini{opacity:0}
+  @media (min-height:700px){.visual{height:112px}}
+  @media (max-height:519px){
+    .app{--flap:clamp(52px,16vh,80px)}
+    .app .now{flex-direction:row;align-items:flex-start;gap:20px;padding-block:2px;text-align:left}
+    .app .now::before,.app .now::after{display:none}
+    .app .now>*{margin-block:auto}
+    .app .names{flex:1;min-width:0}
+    .app .station{margin:0;font-size:22px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .app .now .song{line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+    .offstation{justify-content:flex-start;margin-top:6px}
+    .offstation span{display:none} /* "Between stations" already says it */
+    .back{padding:0 12px;font-size:16px;text-align:left}
+    .controls{padding-block:6px 4px}
+    .play{width:68px;height:68px}
+    .dial{height:70px}
+  }
+}
+
+/* the visual on the full screen: the station on top, the song below, no buttons */
+.full{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;background:var(--board);
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.fulltop{display:flex;align-items:center;height:56px;padding:0 20px 0 8px;flex-shrink:0}
+.fulltop b{margin-left:4px}
+.fulltop span{min-width:0;margin-left:10px;font:600 20px/1.2 var(--cond);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.full canvas{flex:1;min-height:0;width:calc(100% - 40px);margin:8px 20px}
+.full .song{padding:8px 20px 20px;text-align:center;flex-shrink:0}
+
+/* the "Sound and visuals" sheet: from the bottom on a phone, in the middle on a wide screen */
+.sheet{width:min(100%,480px);max-width:none;margin:auto auto 0;padding:0;border:0;border-radius:16px 16px 0 0;background:var(--tile);color:var(--ink)}
+.sheet::backdrop{background:rgba(0,0,0,.6)}
+.sheetin{padding:22px 20px max(22px,env(safe-area-inset-bottom))}
+.sheet h2{padding:0 0 18px;border:0;font-size:18px;color:var(--ink)}
+.sheet fieldset{margin:0;padding:0;border:0;min-width:0}
+.sheet legend{padding:0;font-weight:600}
+.sheet p{margin:2px 0 12px;font-size:16px;color:var(--muted)}
+.sheet .words{margin:12px 0 0;min-height:4.2em}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);border-radius:8px;background:var(--board)}
+.choices input{position:absolute;opacity:0;pointer-events:none}
+.choices label{position:relative;cursor:pointer}
+.choices span{display:grid;place-items:center;min-height:48px;border-radius:8px;font:600 19px/1 var(--cond);letter-spacing:.02em}
+.choices input:checked+span{background:var(--brand);color:var(--brand-ink)}
+.choices input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+.sheet fieldset+fieldset{margin-top:14px}
+.visuals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.visuals label{position:relative;cursor:pointer}
+.visuals input{position:absolute;opacity:0;pointer-events:none}
+.visuals span{box-sizing:border-box;height:100%;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px;border:2px solid transparent;border-radius:8px;background:var(--board);font:600 16px/1.1 var(--cond);letter-spacing:.02em}
+.visuals canvas,.visuals i{display:block;width:100%;height:44px}
+.visuals i{background:linear-gradient(var(--dim),var(--dim)) center/26px 2px no-repeat}
+.visuals input:checked+span{border-color:var(--brand);color:var(--brand)}
+.visuals input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+.sheet .go{width:100%}
+@media (min-width:640px){.sheet{margin:auto;border-radius:16px}}
 /* the sign-in page, for phones from the internet that aren't signed in */
+.private{max-width:480px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom))}
+.private .top{padding:0;height:32px}
+.private .now{padding:22px 0 0}
 .private h1{margin-bottom:0}
 .private p{margin:10px auto 0;max-width:30ch}
 .signin{display:flex;flex-direction:column;gap:8px;max-width:340px;margin:24px auto 0;text-align:left}

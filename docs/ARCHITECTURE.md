@@ -277,9 +277,10 @@ pages and rotating.
 
 | File | Role |
 |---|---|
-| `index.html` | Page structure, styled as a railway departure board: top line ("Radio", the radio phone's network and battery), the frequency on split-flap tiles, station name, song, "No saved station here / Back to …", the dial, ⏮ ▶ ⏭, the station rows, "Sound not working?" link. |
-| `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. One column on phones. On wide screens (at least 880 px wide and 560 px tall, such as a computer's browser or a tablet on its side), while listening, the station rows stand beside the player, which stays in place while the list scrolls; a phone on its side keeps one column. |
+| `index.html` | Page structure, a railway departure board laid out like the listener app: a fixed top bar (the network, battery and ⋮ menu of the radio phone), the frequency on split-flap tiles, station name, visual, song, "No saved station here / Back to …", the station rows and the "Sound not working?" link, and a player fixed at the bottom (dial, ⏮ ▶ ⏭, a line of words). Also the full-screen visual and the "Sound and visuals" sheet. |
+| `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. On phones only the part between the top bar and the player scrolls. On wide screens (at least 600 px and wider than tall: a computer, or a tablet or phone on its side) the stations stand beside the player and scroll by themselves; the frequency and names scroll too when they don't fit, and on a phone on its side the song is cut after two lines. The sign-in page uses this file too. |
 | `app.js` | Player logic, polling, station changes, the dial wiring, the flaps (`setFlaps`: changed tiles flip once on a station change, not while dragging the dial, not with reduced motion), network and battery, Media Session (lock-screen controls and `/art.png` artwork, set only when the station or song changes). |
+| `sound.js` | `createSound({canvas, box, full, player, onFail})`: volume levelling and the three moving visuals, in the browser (see [Levelling and visuals](#levelling-and-visuals-soundjs)). |
 | `dial.js` | `createDial(canvas, {onMove, onSettle})`: the canvas tuning dial. |
 | `fonts/` | Barlow and Barlow Condensed (WOFF2, SIL OFL 1.1: `docs/licenses/Barlow-OFL.txt` and `BarlowCondensed-OFL.txt`), served from the phone so the page looks right without internet. |
 | `manifest.json` | So the page can be added to a home screen; its icons are `/icon.png?size=192` and `512`. The page also links `/icon.png?size=180` as the iPhone home-screen icon. |
@@ -443,16 +444,46 @@ because of `closeOnCancel`.
 - **"· playing" means sound.** The station card's "playing" mark follows the real player events
   (`body.playing`, set on `playing`, cleared on `waiting`, `stalled`, `pause`, `error`), not
   just the station that's tuned.
-- **Messages** at the bottom (`hint()`) explain the state in plain words: antenna unplugged,
-  radio phone needs attention, radio off, and so on.
-- The **dial and station list only show while listening** (`body.listening`).
+- **Messages** under the big button (`hint()`) explain the state in plain words: playing, reconnecting,
+  radio off, and so on.
+- **The page looks the same playing or stopped.** Once the big tiles have scrolled away, the top bar
+  shows the frequency and station small.
+- **Problems** (radio out of reach, antenna unplugged, radio phone needs attention) show in a red strip
+  under the top bar until they are fixed. A ring turns around the big button while the page is
+  connecting or changing station.
+- **A `/status` answer that was asked for before Play was tapped is ignored.** It may still say the
+  radio is off, which would stop the page again.
 - **Media Session**: play, pause and next/previous work from the lock screen or headphones.
+
+### Levelling and visuals (`sound.js`)
+
+- **Opened from "Sound and visuals"** in the ⋮ menu. Each device keeps its own choice
+  (`localStorage`). Levelling starts Off. The visual starts as LED bars on a computer
+  and Off on a phone.
+- **With both off the player plays straight to the speaker**, as if the file weren't there. With one
+  on, the player goes through Web Audio: a 0.2 s hold, the gain, a limiter, then the speaker.
+- **Levelling** follows the listener app's `Leveller.kt`: loudness as the ear hears it (BS.1770),
+  pulled toward -14 LUFS; down fast, up at most 3 dB a second. It uses only built-in nodes, since
+  an AudioWorklet needs https and the page is plain http on the home Wi-Fi.
+- **Not on iPhone or iPad:** they can pause Web Audio when the screen locks, which would stop the
+  radio. The link is hidden there.
+- **Hearing the radio comes first:** a player goes through Web Audio only once that is running. If it
+  stops, or gives only silence for 6 s before any sound was heard, `onFail` starts a plain player
+  instead and closes the full screen. A new choice in the sheet tries Web Audio again.
+- **Three visuals, as in the listener app's `Visuals.kt`:** LED bars (20 bands from bass to treble),
+  needle meters and tape strips (left and right loudness). The sheet shows a small live one of each.
+  With the browser's reduced-motion setting on, they stay still.
+- **Tapping the visual fills the screen with it**: the arrow and the station on top, the visual, the
+  song below, no buttons. The arrow, Back or Escape closes it, and so does the phone's screen going
+  off. It keeps the screen lit only where the browser allows that, which needs https.
+- **The visuals' canvases stay off the graphics chip** (`willReadFrequently`). In Android Chrome a
+  screen going off in the middle of a drawing blocked the page, and the sound, for 20 seconds.
 
 ### The dial (`dial.js`)
 
 - Values are in tenths of MHz (875 to 1080). 5 px per 0.1 MHz.
 - Ticks: tall every 1 MHz, medium every 0.5, short every 0.1. Labels every 2 MHz. Saved
-  stations get a dot. The red needle is fixed in the middle; the scale moves.
+  stations get a dot. The white needle is fixed in the middle; the scale moves.
 - Input: drag sideways, mouse click (jumps the clicked spot to the needle), mouse wheel, arrow
   keys (±0.1), PageUp/PageDown (±1). `onSettle(tenths, how)` says which: `drag`, `click` or
   `step`. Only a `drag` snaps to a nearby saved station, so keys and the wheel can still fine-tune.
