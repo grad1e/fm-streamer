@@ -278,9 +278,9 @@ pages and rotating.
 | File | Role |
 |---|---|
 | `index.html` | Page structure, a railway departure board laid out like the listener app: a fixed top bar (the network, battery and ⋮ menu of the radio phone), the frequency on split-flap tiles, station name, visual, song, "No saved station here / Back to …", the station rows and the "Sound not working?" link, and a player fixed at the bottom (dial, ⏮ ▶ ⏭, a line of words). Also the full-screen visual and the "Sound and visuals" sheet. |
-| `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. On phones only the part between the top bar and the player scrolls. On wide screens (at least 600 px and wider than tall: a computer, or a tablet or phone on its side) the stations stand beside the player and scroll by themselves. The sign-in page uses this file too. |
+| `app.css` | Styles. Dark only (the board). Barlow Condensed for the board's letters and numbers, Barlow for sentences. On phones only the part between the top bar and the player scrolls. On wide screens (at least 600 px and wider than tall: a computer, or a tablet or phone on its side) the stations stand beside the player and scroll by themselves; the frequency and names scroll too when they don't fit, and on a phone on its side the song is cut after two lines. The sign-in page uses this file too. |
 | `app.js` | Player logic, polling, station changes, the dial wiring, the flaps (`setFlaps`: changed tiles flip once on a station change, not while dragging the dial, not with reduced motion), network and battery, Media Session (lock-screen controls and `/art.png` artwork, set only when the station or song changes). |
-| `sound.js` | `createSound({canvas, box, full, onFail})`: volume levelling and the three moving visuals, in the browser (see [Levelling and visuals](#levelling-and-visuals-soundjs)). |
+| `sound.js` | `createSound({canvas, box, full, player, onFail})`: volume levelling and the three moving visuals, in the browser (see [Levelling and visuals](#levelling-and-visuals-soundjs)). |
 | `dial.js` | `createDial(canvas, {onMove, onSettle})`: the canvas tuning dial. |
 | `fonts/` | Barlow and Barlow Condensed (WOFF2, SIL OFL 1.1: `docs/licenses/Barlow-OFL.txt` and `BarlowCondensed-OFL.txt`), served from the phone so the page looks right without internet. |
 | `manifest.json` | So the page can be added to a home screen; its icons are `/icon.png?size=192` and `512`. The page also links `/icon.png?size=180` as the iPhone home-screen icon. |
@@ -468,7 +468,8 @@ because of `closeOnCancel`.
 - **Not on iPhone or iPad:** they can pause Web Audio when the screen locks, which would stop the
   radio. The link is hidden there.
 - **Hearing the radio comes first:** a player goes through Web Audio only once that is running. If it
-  stops or gives only silence for 6 s, `onFail` starts a plain player instead.
+  stops, or gives only silence for 6 s before any sound was heard, `onFail` starts a plain player
+  instead and closes the full screen. A new choice in the sheet tries Web Audio again.
 - **Three visuals, as in the listener app's `Visuals.kt`:** LED bars (20 bands from bass to treble),
   needle meters and tape strips (left and right loudness). The sheet shows a small live one of each.
   With the browser's reduced-motion setting on, they stay still.

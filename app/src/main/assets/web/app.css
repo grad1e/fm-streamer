@@ -132,7 +132,10 @@ body.playing .st small.air,body:not(.playing) .st small.playing{display:none}
   .mid{display:contents}
   .top{grid-area:top}
   .problem{grid-area:problem}
-  .now{grid-area:now;min-height:0;display:flex;flex-direction:column;justify-content:center;padding-block:8px}
+  /* in the middle; what doesn't fit scrolls instead of running over the bars above and below */
+  .app .now{grid-area:now;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding-block:8px;scrollbar-width:none}
+  .app .now>*{flex-shrink:0}
+  .app .now::before,.app .now::after{content:"";margin:auto}
   .dock{grid-area:dock}
   .board{grid-area:list;min-height:0;overflow-y:auto;border-left:1px solid var(--rule);padding-top:18px;scrollbar-color:var(--rule) transparent}
   .board .visualbtn{width:calc(100% - 40px);max-width:none;margin:0 20px 14px}
@@ -140,9 +143,16 @@ body.playing .st small.air,body:not(.playing) .st small.playing{display:none}
   .collapsed .mini{opacity:0}
   @media (min-height:700px){.visual{height:112px}}
   @media (max-height:519px){
-    .now{flex-direction:row;align-items:center;gap:20px;text-align:left}
-    .station{margin:0;font-size:28px}
-    .offstation{justify-content:flex-start}
+    .app{--flap:clamp(52px,16vh,80px)}
+    .app .now{flex-direction:row;align-items:flex-start;gap:20px;padding-block:2px;text-align:left}
+    .app .now::before,.app .now::after{display:none}
+    .app .now>*{margin-block:auto}
+    .app .names{flex:1;min-width:0}
+    .app .station{margin:0;font-size:22px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .app .now .song{line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+    .offstation{justify-content:flex-start;margin-top:6px}
+    .offstation span{display:none} /* "Between stations" already says it */
+    .back{padding:0 12px;font-size:16px;text-align:left}
     .controls{padding-block:6px 4px}
     .play{width:68px;height:68px}
     .dial{height:70px}

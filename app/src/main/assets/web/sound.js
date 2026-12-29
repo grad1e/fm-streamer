@@ -18,7 +18,7 @@ const LEVELS = {
 
 const VISUALS = ['bars', 'needles', 'strips', 'off'];
 
-function createSound({ canvas, box, full, onFail }) {
+function createSound({ canvas, box, full, player, onFail }) {
   const BANDS = 20; // LED bars, as many as in the app
   const TARGET = -14; // loudness everything is pulled toward, in LUFS
   const HOLD = 0.2; // seconds
@@ -38,7 +38,7 @@ function createSound({ canvas, box, full, onFail }) {
 
   const saved = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
   const save = (key, v) => { try { localStorage.setItem(key, v); } catch (e) { /* private window */ } };
-  let level = Object.hasOwn(LEVELS, saved('levelling') || '') ? saved('levelling') : 'off';
+  let level = Object.keys(LEVELS).includes(saved('levelling')) ? saved('levelling') : 'off';
   // on from the start only on a computer: a phone keeps its plain player until someone asks
   let visual = VISUALS.includes(saved('visual')) ? saved('visual')
     : !/Android/.test(ua) && matchMedia('(hover:hover) and (pointer:fine)').matches ? 'bars' : 'off';
@@ -82,33 +82,40 @@ function createSound({ canvas, box, full, onFail }) {
     bars.fftSize = 2048; bars.smoothingTimeConstant = 0;
     out.connect(bars);
     nodes = { input, gain, dry, wet, loud: pair(bass, 32768), vu: pair(out, 2048), bars: { a: bars, data: new Float32Array(1024) } };
-    ctx.onstatechange = () => { if (wanted && active() && ctx.state !== 'running') wake(); };
+    // also with both switched off: the player may still go through here until the next one starts
+    ctx.onstatechange = () => { if (wanted && (active() || routedNow()) && ctx.state !== 'running') wake(); };
     applyLevel();
   }
 
   // Web Audio must be running before a player goes through it, or the listener hears nothing.
   function wake() {
     if (!ctx) build();
-    if (ctx.state === 'running') return Promise.resolve(true);
-    const ok = ctx.resume().then(() => ctx.state === 'running', () => false);
-    return Promise.race([ok, new Promise(res => setTimeout(() => res(ctx.state === 'running'), 1500))])
-      .then(up => { if (!up && wanted && hasPlayer) fail(); return up; });
+    const mine = ctx;
+    if (mine.state === 'running') return Promise.resolve(true);
+    const ok = mine.resume().then(() => mine.state === 'running', () => false);
+    return Promise.race([ok, new Promise(res => setTimeout(() => res(mine.state === 'running'), 1500))])
+      .then(up => { if (mine !== ctx) return false; if (!up && wanted && routedNow()) fail(); return up; });
   }
-  let hasPlayer = false; // a player goes through Web Audio, so its sound depends on it
+  // the page's player goes through Web Audio, so its sound depends on it
+  const routedNow = () => routed.has(player());
+  // Back to a plain player, until the listener picks something in the sheet again (retry)
   function fail() {
+    const old = ctx;
     blocked = true;
-    hasPlayer = false;
+    ctx = nodes = null;
     clearInterval(timer); timer = 0;
+    old.onstatechange = null;
     draw();
     onFail();
+    old.close().catch(() => {});
   }
+  function retry() { if (blocked) { blocked = false; heardAny = false; } }
 
   function route(a) {
     if (routed.has(a)) return;
     ctx.createMediaElementSource(a).connect(nodes.input);
     routed.add(a);
-    hasPlayer = true;
-    heardAny = false; silentSince = 0;
+    silentSince = 0;
     if (!timer) { last = ctx.currentTime; timer = setInterval(follow, CHUNK * 1000); }
   }
 
@@ -139,7 +146,8 @@ function createSound({ canvas, box, full, onFail }) {
       if (sum > 0) heardAny = true;
       measure(sum / chunk);
     }
-    if (!heardAny && playing) {
+    // Only until the first sound: after that Web Audio works, and silence is the station's own
+    if (!heardAny && playing && routedNow()) {
       silentSince = silentSince || Date.now();
       if (Date.now() - silentSince > SILENT_MS) { fail(); return; }
     }
@@ -218,7 +226,7 @@ function createSound({ canvas, box, full, onFail }) {
     else if ((left[i] -= dt) < 0) peaks[i] = Math.max(v, peaks[i] - dt * fall);
   }
 
-  const moving = () => active() && visual !== 'off' && playing && hasPlayer && !calm.matches;
+  const moving = () => active() && visual !== 'off' && playing && routedNow() && !calm.matches;
   function step(now) {
     frame = 0;
     if (!moving()) { Object.values(m).forEach(a => a.fill(0)); paintAll(); return; }
@@ -389,15 +397,15 @@ function createSound({ canvas, box, full, onFail }) {
     /** Sends player [a] through levelling and the visuals, if one is on; until that is ready it plays plainly. */
     attach(a, current = () => true) {
       if (!active() || routed.has(a)) return;
-      wake().then(up => { if (up && active() && wanted && current()) { route(a); draw(); } });
+      wake().then(up => { if (up && ctx && active() && wanted && current()) { route(a); draw(); } });
     },
     has: a => routed.has(a),
     /** Whether sound is coming out now. */
     playing(on) { playing = on; silentSince = 0; draw(); },
     /** Another station: forget how loud the last one was. */
     reset,
-    setLevel(to) { level = to; save('levelling', to); applyLevel(); draw(); },
-    setVisual(to) { visual = to; save('visual', to); draw(); },
+    setLevel(to) { level = to; save('levelling', to); retry(); applyLevel(); draw(); },
+    setVisual(to) { visual = to; save('visual', to); retry(); draw(); },
     /** Shows the visual on the full screen instead of under the station. */
     full(on) { fullOn = on; draw(); paintAll(); },
     /** The sheet's small canvases (data-visual), moving while it is open; none when it closes. */

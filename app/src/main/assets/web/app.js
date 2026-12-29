@@ -6,7 +6,7 @@ const STOP = '<rect x="4.6" y="4.6" width="14.8" height="14.8" rx="1.8" fill="cu
 function makePlayer() {
   const a = new Audio();
   a.preload = 'none';
-  a.addEventListener('playing', () => { if (a === audio) { soundOn(true); setMeta(); sound.attach(a, () => a === audio); } if (a === audio && want && !changing) hint('Playing'); });
+  a.addEventListener('playing', () => { if (a === audio) { soundOn(true); setMeta(); attachSound(); } if (a === audio && want && !changing) hint('Playing'); });
   ['waiting', 'stalled', 'pause', 'emptied', 'error'].forEach(ev => a.addEventListener(ev, () => { if (a === audio) soundOn(false); }));
   a.addEventListener('error', () => { if (a === audio && want && !changing) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
   a.addEventListener('ended', () => { if (a === audio && want && !changing) setTimeout(connect, 1000); });
@@ -25,10 +25,12 @@ function waitPlaying(a, ms) {
 }
 // Volume levelling and the visuals. If the browser can't do them, a plain player takes over.
 const sound = createSound({
-  canvas: $('visual'), box: $('visualBtn'), full: $('fullVisual'),
-  onFail() { if (want) { stopPlayer(audio); audio = makePlayer(); connect(); } },
+  canvas: $('visual'), box: $('visualBtn'), full: $('fullVisual'), player: () => audio,
+  onFail() { closeFull(); if (want) { stopPlayer(audio); audio = makePlayer(); connect(); } },
 });
 let audio = makePlayer();
+// sends the player in use through levelling and the visual, if one is on
+function attachSound() { const a = audio; sound.attach(a, () => a === audio); }
 let want = false, status = null, changing = null, lastTime = 0, stuckSince = 0, antennaWarned = false;
 // the frequency a station change is heading to (its card shows "Tuning…"), when known
 let pendingF = null;
@@ -109,6 +111,7 @@ function setPlaying(on) {
     hint('Connecting…', false, true);
   }
   else { sound.stop(); audio.pause(); audio.removeAttribute('src'); audio.load(); soundOn(false); hint('Tap the big button to listen'); }
+  render(); // the line under the station depends on it ("The radio is off")
 }
 $('play').onclick = async () => {
   const btn = $('play');
@@ -172,6 +175,7 @@ async function change(path, label, f) {
       const old = audio;
       audio = next;
       stopPlayer(old);
+      attachSound(); // levelling or the visual may have been turned on during the change
       sound.reset();
       soundOn(true);
       lastTime = 0; stuckSince = Date.now();
@@ -306,7 +310,10 @@ function closeFull() {
 }
 $('visualBtn').onclick = openFull;
 $('fullClose').onclick = closeFull;
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) closeFull(); });
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) closeFull();
+  else if ($('full').hidden) document.exitFullscreen().catch(() => {}); // closed before the browser got there
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
 
 // the "Sound and visuals" sheet: a choice works at once and is kept on this device
@@ -318,7 +325,7 @@ if (sound.supported) {
     $('levelWords').textContent = LEVELS[sound.level].words;
     sheet.querySelectorAll('[name=visual]').forEach(r => { r.checked = r.value === sound.visual; });
   };
-  const changed = () => { show(); if (want) { sound.start(); sound.attach(audio, (a => () => a === audio)(audio)); } };
+  const changed = () => { show(); if (want) { sound.start(); attachSound(); } };
   sheet.querySelectorAll('[name=levelling]').forEach(r => { r.onchange = () => { sound.setLevel(r.value); changed(); }; });
   sheet.querySelectorAll('[name=visual]').forEach(r => { r.onchange = () => { sound.setVisual(r.value); changed(); }; });
   $('sound').onclick = () => { openMenu(false); show(); sheet.showModal(); sound.preview([...sheet.querySelectorAll('canvas')]); };
