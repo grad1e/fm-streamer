@@ -1,12 +1,12 @@
 const $ = id => document.getElementById(id);
-const PLAY = '<path fill="currentColor" d="M8 5v14l11-7z"/>';
-const STOP = '<path fill="currentColor" d="M6 6h12v12H6z"/>';
+const PLAY = '<path fill="currentColor" d="M5.3 2.9v18.2L20.6 12z"/>';
+const STOP = '<rect x="4.6" y="4.6" width="14.8" height="14.8" rx="1.8" fill="currentColor"/>';
 // Two players are used during a station change: the old one keeps playing until the new one
 // actually makes sound, then they swap. Event handlers only act for the current player.
 function makePlayer() {
   const a = new Audio();
   a.preload = 'none';
-  a.addEventListener('playing', () => { if (a === audio) { soundOn(true); setMeta(); sound.attach(a, () => a === audio); } if (a === audio && want && !changing && !antennaWarned) hint('Playing'); });
+  a.addEventListener('playing', () => { if (a === audio) { soundOn(true); setMeta(); sound.attach(a, () => a === audio); } if (a === audio && want && !changing) hint('Playing'); });
   ['waiting', 'stalled', 'pause', 'emptied', 'error'].forEach(ev => a.addEventListener(ev, () => { if (a === audio) soundOn(false); }));
   a.addEventListener('error', () => { if (a === audio && want && !changing) { hint('Reconnecting…', false, true); setTimeout(connect, 3000); } });
   a.addEventListener('ended', () => { if (a === audio && want && !changing) setTimeout(connect, 1000); });
@@ -23,9 +23,9 @@ function waitPlaying(a, ms) {
     a.addEventListener('error', bad);
   });
 }
-// Volume levelling and the VU meters. If the browser can't do them, a plain player takes over.
+// Volume levelling and the visuals. If the browser can't do them, a plain player takes over.
 const sound = createSound({
-  canvas: $('meters'),
+  canvas: $('visual'), box: $('visualBtn'), full: $('fullVisual'),
   onFail() { if (want) { stopPlayer(audio); audio = makePlayer(); connect(); } },
 });
 let audio = makePlayer();
@@ -38,17 +38,26 @@ function soundOn(on) { document.body.classList.toggle('playing', on); sound.play
 function hint(text, bad, spin) {
   const h = $('hint');
   h.className = 'hint' + (bad ? ' bad' : '');
-  h.innerHTML = (spin ? '<span class="spin"></span>' : '') + text;
+  h.textContent = text;
+  $('play').classList.toggle('waiting', !!spin); // the ring around the button
+}
+// What's wrong with the radio or the connection: a red strip under the top bar until it's fixed.
+function problem(text) {
+  ['problem', 'fullProblem'].forEach(id => {
+    const el = $(id);
+    if (el.textContent !== text) el.textContent = text;
+    el.hidden = !text;
+  });
 }
 // The frequency on split-flap tiles. Tiles whose character changed flip once (not while the dial
 // is being dragged, where they just follow the finger).
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function setFlaps(text, animate) {
   const box = $('flaps');
-  text = text || '--.-';
+  text = text || '  . ';
   if (box.dataset.text === text) return;
   box.dataset.text = text;
-  box.setAttribute('aria-label', text === '--.-' ? 'No station yet' : 'FM ' + text);
+  box.setAttribute('aria-label', text === '  . ' ? 'No station yet' : 'FM ' + text);
   const chars = [...text];
   const fresh = !box.children.length; // the first frequency after the page opens: no flip
   if (box.children.length !== chars.length) {
@@ -84,13 +93,15 @@ function connect() {
   audio.play().catch(() => {});
   lastTime = 0; stuckSince = Date.now();
 }
+let plays = 0; // how many times Play was tapped
 function setPlaying(on) {
   want = on;
+  if (on) plays++;
   document.body.classList.toggle('listening', on);
   $('playIcon').innerHTML = on ? STOP : PLAY;
   $('play').setAttribute('aria-label', on ? 'Stop' : 'Play');
   if (on) {
-    // levelling and meters were turned off since: back to a player that doesn't go through them
+    // levelling and the visual were turned off since: back to a player that doesn't go through them
     if (sound.has(audio) && !sound.active) audio = makePlayer();
     sound.start();
     sound.reset();
@@ -187,6 +198,17 @@ const savedName = f => { const st = status && status.stations.find(x => x.f === 
 const isSaved = f => !!(status && status.stations.some(x => x.f === f));
 // the words under the flaps: the station's name, "FM 107.5" for a saved one without a name
 const stationText = (f, name) => name || (isSaved(f) ? 'FM ' + f : 'Between stations');
+// the station under the flaps, small in the top bar, and on the full screen. A saved station
+// without a name shows only its frequency.
+function showStation(f, name, song) {
+  const words = !f || (!name && isSaved(f)) ? '' : stationText(f, name);
+  $('station').textContent = words || '\u00a0';
+  $('miniF').textContent = $('fullF').textContent = f || '';
+  $('miniName').textContent = $('fullName').textContent = words;
+  $('song').textContent = $('fullSong').textContent = song;
+}
+// the song, or why there is none
+const songLine = s => !want && s.radioWanted === false ? 'The radio is off' : s.song || '';
 // a dragged dial that stops this close (in tenths) to a saved station lands on it
 const SNAP_TENTHS = 3;
 function nearestSaved(t) {
@@ -206,8 +228,7 @@ function showDialAt(t) {
   const f = mhz(t);
   setFlaps(f, false);
   const onAir = status && f === status.frequency;
-  $('station').textContent = stationText(f, onAir ? status.station : savedName(f));
-  $('song').textContent = onAir ? (status.song || '') : '';
+  showStation(f, onAir ? status.station : savedName(f), onAir ? songLine(status) : '');
   $('offstation').hidden = true;
 }
 const dial = createDial($('dial'), {
@@ -227,31 +248,87 @@ const dial = createDial($('dial'), {
 $('back').onclick = () => {
   if (lastSavedF) change('/tune?f=' + encodeURIComponent(lastSavedF), savedName(lastSavedF) || 'FM ' + lastSavedF, lastSavedF);
 };
-$('fix').onclick = async () => {
+const fix = async () => {
+  openMenu(false);
   hint('Fixing the sound…', false, true);
   if (status && !status.live) await post('/restart');
   if (!want) setPlaying(true); else connect();
 };
+document.querySelectorAll('[data-fix]').forEach(b => { b.onclick = fix; });
 
-// the "Sound and meters" sheet: a choice works at once and is kept on this device
+// the menu behind the three dots
+function openMenu(open) {
+  $('menu').hidden = !open;
+  $('more').setAttribute('aria-expanded', open);
+}
+$('more').onclick = () => openMenu($('menu').hidden);
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #more')) openMenu(false); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('menu').hidden) { openMenu(false); $('more').focus(); }
+  else if (!$('full').hidden) closeFull();
+});
+
+// once the big frequency has scrolled away on a phone, the top bar shows it small
+$('mid').addEventListener('scroll', () => document.body.classList.toggle('collapsed', $('mid').scrollTop > 120), { passive: true });
+
+// On a low wide screen the visual doesn't fit under the station: it goes above the list, as in the app.
+const lowWide = matchMedia('(min-width:600px) and (orientation:landscape) and (max-height:579px)');
+const placeVisual = () => { if (lowWide.matches) $('stations').prepend($('visualBtn')); else $('song').before($('visualBtn')); };
+lowWide.addEventListener('change', placeVisual);
+placeVisual();
+
+// The visual on the full screen. Where the browser can, it hides its own bars too; leaving that
+// (Back on Android, Escape on a computer) closes this.
+let awake = null;
+async function stayAwake() {
+  // needs https, so not on the home Wi-Fi address; there the screen goes dark as usual
+  try { if (navigator.wakeLock && !$('full').hidden) awake = await navigator.wakeLock.request('screen'); } catch (e) { /* low battery */ }
+  if ($('full').hidden && awake) { awake.release(); awake = null; }
+}
+function openFull() {
+  const el = $('full');
+  el.hidden = false;
+  $('board').inert = true;
+  sound.full(true);
+  $('fullClose').focus({ focusVisible: false });
+  if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  stayAwake();
+}
+function closeFull() {
+  if ($('full').hidden) return;
+  $('full').hidden = true;
+  $('board').inert = false;
+  sound.full(false);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (awake) { awake.release(); awake = null; }
+  $('visualBtn').focus({ focusVisible: false });
+}
+$('visualBtn').onclick = openFull;
+$('fullClose').onclick = closeFull;
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) closeFull(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
+
+// the "Sound and visuals" sheet: a choice works at once and is kept on this device
 if (sound.supported) {
   const sheet = $('soundSheet');
   $('sound').hidden = false;
   const show = () => {
     sheet.querySelectorAll('[name=levelling]').forEach(r => { r.checked = r.value === sound.level; });
     $('levelWords').textContent = LEVELS[sound.level].words;
-    $('metersOn').checked = sound.meters;
+    sheet.querySelectorAll('[name=visual]').forEach(r => { r.checked = r.value === sound.visual; });
   };
   const changed = () => { show(); if (want) { sound.start(); sound.attach(audio, (a => () => a === audio)(audio)); } };
   sheet.querySelectorAll('[name=levelling]').forEach(r => { r.onchange = () => { sound.setLevel(r.value); changed(); }; });
-  $('metersOn').onchange = e => { sound.setMeters(e.target.checked); changed(); };
-  $('sound').onclick = () => { show(); sheet.showModal(); };
+  sheet.querySelectorAll('[name=visual]').forEach(r => { r.onchange = () => { sound.setVisual(r.value); changed(); }; });
+  $('sound').onclick = () => { openMenu(false); show(); sheet.showModal(); sound.preview([...sheet.querySelectorAll('canvas')]); };
+  sheet.onclose = () => sound.preview([]);
   $('soundClose').onclick = () => sheet.close();
   sheet.onclick = e => { if (e.target === sheet) sheet.close(); }; // a tap beside the sheet
 }
 
 // how the radio phone reaches the internet, and its battery, so someone notices before it runs flat
-const WIFI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 20.5 1 8.6a15.6 15.6 0 0 1 22 0z"/></svg>';
+const WIFI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 17.4a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z"/><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 13.6a8.6 8.6 0 0 1 12 0M1.8 9.2a14.8 14.8 0 0 1 20.4 0"/></svg>';
 const MOBILE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 20h3v-5H3zm5 0h3v-9H8zm5 0h3V7h-3zm5 0h3V3h-3z"/></svg>';
 function renderPhone(s) {
   $('phone').hidden = !s.battery && !s.network;
@@ -259,7 +336,7 @@ function renderPhone(s) {
   net.hidden = !s.network;
   if (s.network) {
     const mobile = s.network === 'mobile';
-    net.innerHTML = (mobile ? MOBILE : WIFI) + (mobile ? 'Mobile data' : 'Wi-Fi');
+    net.innerHTML = mobile ? MOBILE : WIFI;
     net.title = 'The radio phone is on ' + (mobile ? 'mobile data' : 'Wi-Fi');
     net.setAttribute('aria-label', net.title);
   }
@@ -289,9 +366,8 @@ function render() {
   if (!dial.active) {
     const pending = dialTarget && dialTarget !== s.frequency;
     const f = pending ? dialTarget : s.frequency;
-    $('station').textContent = f ? stationText(f, pending ? savedName(f) : s.station) : '\u00a0';
+    showStation(f, pending ? savedName(f) : s.station, pending ? '' : songLine(s));
     setFlaps(f, true);
-    $('song').textContent = pending ? '' : (s.song || '');
     dial.show(tenths(f));
   }
   // between saved stations (usually just hiss): offer the way back to the last real one
@@ -315,13 +391,12 @@ function render() {
       b.className = 'st' + (on ? ' on' : '') + (pending ? ' pending' : '');
       if (on) b.setAttribute('aria-current', 'true');
       b.disabled = !!changing;
-      b.innerHTML = '<span class="lamp"></span><b></b><span class="f"></span>';
-      const name = b.querySelector('b');
-      name.textContent = st.name || ('FM ' + st.f);
-      b.querySelector('.f').textContent = st.f;
-      const sub = document.createElement('small');
-      if (pending) { sub.innerHTML = '<span class="spin"></span>Tuning…'; name.appendChild(sub); }
-      else if (on) { sub.className = 'playing'; sub.textContent = 'Playing'; name.appendChild(sub); }
+      b.innerHTML = '<b></b><span class="name"></span>';
+      b.querySelector('.name').textContent = st.name || '';
+      b.querySelector('b').textContent = st.f;
+      const lamp = (cls, text) => { const l = document.createElement('small'); l.className = cls; l.textContent = text; b.appendChild(l); };
+      if (pending) lamp('tuning', 'Tuning…');
+      else if (on) { lamp('playing', 'Playing'); if (s.radioOn) lamp('air', 'On air'); }
       b.onclick = () => { if (st.f !== s.frequency) change('/tune?f=' + encodeURIComponent(st.f), st.name || ('FM ' + st.f), st.f); };
       list.appendChild(b);
     });
@@ -346,16 +421,21 @@ function artFor(s) {
   return [256, 512].map(n => ({ src: '/art.png?' + q + '&size=' + n, sizes: n + 'x' + n, type: 'image/png' }));
 }
 async function refresh() {
+  const asked = plays;
   try {
     const r = await fetch('/status', { cache: 'no-store' });
     // signed out (removed, or a new password): load the page again, which then asks to sign in
     if (r.status === 401) { location.reload(); return; }
-    status = await r.json();
+    const fresh = await r.json();
+    // asked before Play was tapped, so it may still say the radio is off: wait for the next one
+    if (asked !== plays) return;
+    status = fresh;
     render();
-    if (!changing && !status.ok) hint('The radio phone needs attention.', true);
-    else if (!changing && status.antenna === false) {
+    if (!status.ok) problem('The radio phone needs attention. Ask the person who looks after it.');
+    else if (status.antenna === false) problem('The radio phone\'s earphones are unplugged. They are its antenna: please plug them back in.');
+    else problem('');
+    if (!changing && status.ok && status.antenna === false) {
       antennaWarned = true;
-      hint('The radio phone\'s earphones (its antenna) are unplugged. Please plug them back in.', true);
     } else if (antennaWarned && !changing) {
       // earphones are back: the phone restarts the radio; reconnect to pick up the sound
       antennaWarned = false;
@@ -369,7 +449,7 @@ async function refresh() {
     }
     else if (!changing && !want && status.radioWanted === false) hint('The radio is off. Tap the big button to turn it on.');
   } catch (e) {
-    if (!changing) hint('Cannot reach the radio. Check your internet.', true);
+    problem('Can\'t reach the radio. Check your internet. Trying again…');
   }
 }
 if ('mediaSession' in navigator) {
